@@ -1,0 +1,21 @@
+#!/bin/sh /etc/rc.common
+# Manage the GDQ fanless thermal governor.
+START=95
+STOP=10
+USE_PROCD=1
+
+start_service() {
+	local enabled
+	[ -x /usr/libexec/gdq-thermal ] || return 0
+	[ -f /etc/config/gdq_thermal ] || return 0
+	. /lib/functions.sh
+	config_load gdq_thermal
+	config_get_bool enabled main enabled 1
+	[ "$enabled" = "1" ] || return 0
+
+	procd_open_instance
+	procd_set_param command /usr/libexec/gdq-thermal
+	procd_set_param respawn 3600 5 5
+	procd_set_param stderr 1
+	procd_close_instance
+}

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Enable the fanless thermal governor and preserve its configuration across
+# sysupgrade (the file is not provided by an opkg/apk package).
+[ -x /etc/init.d/gdq-thermal ] && /etc/init.d/gdq-thermal enable
+if [ -f /etc/sysupgrade.conf ] && ! grep -qx '/etc/config/gdq_thermal' /etc/sysupgrade.conf; then
+	echo '/etc/config/gdq_thermal' >> /etc/sysupgrade.conf
+fi
+exit 0

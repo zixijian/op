@@ -1,0 +1,27 @@
+#!/bin/sh
+# Keep only the GDQ version identity while preserving the inherent OpenWrt
+# target/architecture fields and any future fields added by upstream.
+set_kv() {
+	file="$1"
+	key="$2"
+	value="$3"
+	if [ -f "$file" ]; then
+		if grep -q "^${key}=" "$file"; then
+			sed -i "s|^${key}=.*|${key}=${value}|" "$file"
+		else
+			printf '%s=%s\n' "$key" "$value" >> "$file"
+		fi
+	fi
+}
+
+set_kv /etc/openwrt_release DISTRIB_RELEASE "'GDQ'"
+set_kv /etc/openwrt_release DISTRIB_REVISION "'GDQ Cloud Build'"
+set_kv /etc/openwrt_release DISTRIB_DESCRIPTION "'OpenWrt GDQ'"
+
+set_kv /etc/os-release NAME '"OpenWrt GDQ"'
+set_kv /etc/os-release PRETTY_NAME '"OpenWrt GDQ"'
+set_kv /etc/os-release VERSION '"GDQ"'
+set_kv /etc/os-release VERSION_ID '"gdq"'
+set_kv /etc/os-release OPENWRT_RELEASE '"OpenWrt GDQ"'
+
+exit 0

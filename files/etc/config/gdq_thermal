@@ -1,0 +1,13 @@
+# GDQ fanless/passive thermal control for x86_64.
+# Current frequencies are in kHz; temperatures are in millidegrees Celsius.
+config thermal 'main'
+	option enabled '1'
+	# Baseline cap: remove turbo on J4125 (base 2000 MHz, turbo 2700 MHz).
+	option max_freq '2000000'
+	# Thermal steps.
+	option throttle_freq '1600000'
+	option critical_freq '1200000'
+	option high_temp '75000'
+	option critical_temp '85000'
+	option low_temp '60000'
+	option interval '10'

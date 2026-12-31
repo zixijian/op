@@ -1,0 +1,6 @@
+#!/bin/sh
+# Use bash as the root login shell on fresh installs and after upgrades.
+if [ -x /bin/bash ] && [ -f /etc/passwd ]; then
+	sed -i 's#^root:\(.*\):/bin/ash$#root:\1:/bin/bash#' /etc/passwd
+fi
+exit 0

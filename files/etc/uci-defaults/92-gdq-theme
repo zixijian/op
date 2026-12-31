@@ -1,0 +1,10 @@
+#!/bin/sh
+# Select Argon only when no theme has been chosen yet (or the stock bootstrap
+# theme is still active). Existing user/upgraded configurations are untouched.
+[ -n "$(uci -q get luci.main)" ] || uci -q set luci.main=core
+current="$(uci -q get luci.main.mediaurlbase)"
+if [ -z "$current" ] || [ "$current" = "/luci-static/bootstrap" ]; then
+	uci -q set luci.main.mediaurlbase='/luci-static/argon'
+	uci -q commit luci
+fi
+exit 0

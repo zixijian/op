@@ -1,0 +1,122 @@
+#!/bin/sh
+# Simple fanless thermal governor for GDQ x86_64 images.
+# It caps the CPU frequency at the configured baseline and steps down when
+# the package/ACPI temperature crosses the high/critical thresholds.
+. /lib/functions.sh
+
+SYSFS="${GDQ_THERMAL_SYSFS:-/sys}"
+CONF="/etc/config/gdq_thermal"
+STATE="base"
+
+log() {
+	logger -t gdq-thermal "$*" 2>/dev/null || true
+}
+
+load_settings() {
+	enabled=1
+	max_freq=2000000
+	throttle_freq=1600000
+	critical_freq=1200000
+	high_temp=75000
+	critical_temp=85000
+	low_temp=60000
+	interval=10
+
+	[ -f "$CONF" ] || return 0
+	config_load gdq_thermal
+	config_get_bool enabled main enabled 1
+	config_get max_freq main max_freq 2000000
+	config_get throttle_freq main throttle_freq 1600000
+	config_get critical_freq main critical_freq 1200000
+	config_get high_temp main high_temp 75000
+	config_get critical_temp main critical_temp 85000
+	config_get low_temp main low_temp 60000
+	config_get interval main interval 10
+
+	case "$max_freq" in ''|*[!0-9]*) max_freq=2000000 ;; esac
+	case "$throttle_freq" in ''|*[!0-9]*) throttle_freq=1600000 ;; esac
+	case "$critical_freq" in ''|*[!0-9]*) critical_freq=1200000 ;; esac
+	case "$high_temp" in ''|*[!0-9]*) high_temp=75000 ;; esac
+	case "$critical_temp" in ''|*[!0-9]*) critical_temp=85000 ;; esac
+	case "$low_temp" in ''|*[!0-9]*) low_temp=60000 ;; esac
+	case "$interval" in ''|*[!0-9]*|0) interval=10 ;; esac
+}
+
+set_no_turbo() {
+	[ -e "$SYSFS/devices/system/cpu/intel_pstate/no_turbo" ] || return 0
+	echo "$1" > "$SYSFS/devices/system/cpu/intel_pstate/no_turbo" 2>/dev/null || true
+}
+
+set_max_freq() {
+	local freq="$1" policy min
+	for policy in "$SYSFS"/devices/system/cpu/cpufreq/policy[0-9]*; do
+		[ -d "$policy" ] || continue
+		min="$(cat "$policy/scaling_min_freq" 2>/dev/null)"
+		case "$min" in ''|*[!0-9]*) min=0 ;; esac
+		if [ "$freq" -lt "$min" ]; then
+			echo "$freq" > "$policy/scaling_min_freq" 2>/dev/null || true
+		fi
+		echo "$freq" > "$policy/scaling_max_freq" 2>/dev/null || true
+	done
+}
+
+restore_cpu() {
+	local policy freq
+	set_no_turbo 0
+	for policy in "$SYSFS"/devices/system/cpu/cpufreq/policy[0-9]*; do
+		[ -d "$policy" ] || continue
+		freq="$(cat "$policy/cpuinfo_max_freq" 2>/dev/null)"
+		case "$freq" in ''|*[!0-9]*) continue ;; esac
+		echo "$freq" > "$policy/scaling_max_freq" 2>/dev/null || true
+	done
+}
+
+max_temp() {
+	local z value best=0 found=0
+	for z in "$SYSFS"/class/thermal/thermal_zone*/temp; do
+		[ -r "$z" ] || continue
+		value="$(cat "$z" 2>/dev/null)"
+		case "$value" in ''|*[!0-9]*) continue ;; esac
+		found=1
+		[ "$value" -gt "$best" ] && best="$value"
+	done
+	[ "$found" = "1" ] && printf '%s\n' "$best"
+}
+
+apply_state() {
+	local target="$1" name="$2"
+	[ "$target" = "$STATE" ] && return 0
+	set_max_freq "$target"
+	STATE="$target"
+	log "state=$name max_freq=$target temp=$(max_temp 2>/dev/null || echo unknown)"
+}
+
+load_settings
+[ "$enabled" = "1" ] || exit 0
+
+if ! max_temp >/dev/null; then
+	log "no thermal zone found; exiting"
+	exit 0
+fi
+
+# Disable turbo and apply the baseline cap before entering the control loop.
+set_no_turbo 1
+set_max_freq "$max_freq"
+STATE="$max_freq"
+log "started: baseline max_freq=$max_freq high=$high_temp critical=$critical_temp low=$low_temp"
+
+trap 'restore_cpu; log "stopped; CPU limits restored"; exit 0' TERM INT
+
+while :; do
+	temp="$(max_temp)"
+	if [ -n "$temp" ]; then
+		if [ "$temp" -ge "$critical_temp" ]; then
+			apply_state "$critical_freq" "critical"
+		elif [ "$temp" -ge "$high_temp" ]; then
+			apply_state "$throttle_freq" "throttle"
+		elif [ "$temp" -le "$low_temp" ]; then
+			apply_state "$max_freq" "base"
+		fi
+	fi
+	sleep "$interval"
+done
