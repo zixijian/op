@@ -12,6 +12,10 @@
 
 name: X86_64-OpenWrt Builder
 
+concurrency:
+  group: x86-openwrt-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   repository_dispatch:
   workflow_dispatch:
@@ -31,6 +35,7 @@ env:
 jobs:
   prepare:
     runs-on: ubuntu-22.04
+    timeout-minutes: 360
 
     steps:
     - name: Maximize build space
@@ -50,14 +55,7 @@ jobs:
       env:
         DEBIAN_FRONTEND: noninteractive
       run: |
-        sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-        sudo docker image prune --all --force
-        df -hT / "$GITHUB_WORKSPACE"
-        sudo -E apt-get -qq update
-        sudo -E apt-get -qq install --no-install-recommends ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libpython3-dev libreadline-dev libssl-dev libtool lrzsz mkisofs msmtp ninja-build p7zip p7zip-full patch pkgconf python2.7 python3 python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev
-        sudo -E apt-get -qq autoremove --purge
-        sudo -E apt-get -qq clean
-        sudo timedatectl set-timezone "$TZ"
+        bash "$GITHUB_WORKSPACE/.github/scripts/setup-build-env.sh"
 
     - name: Clone source code
       run: |
@@ -172,7 +170,12 @@ jobs:
 
     - name: Package prepared source
       run: |
-        tar -czf openwrt.tar.gz openwrt
+        tar -czf openwrt.tar.gz \
+          --exclude=openwrt/build_dir \
+          --exclude=openwrt/staging_dir \
+          --exclude=openwrt/bin \
+          --exclude=openwrt/tmp \
+          openwrt
         df -hT
 
     - name: Upload prepared source
@@ -186,6 +189,7 @@ jobs:
   build:
     needs: prepare
     runs-on: ubuntu-22.04
+    timeout-minutes: 360
 
     steps:
     - name: Maximize build space
@@ -198,18 +202,14 @@ jobs:
         remove-codeql: 'true'
         remove-dotnet: 'true'
 
+    - name: Checkout
+      uses: actions/checkout@main
+
     - name: Initialization build environment
       env:
         DEBIAN_FRONTEND: noninteractive
       run: |
-        sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-        sudo docker image prune --all --force
-        df -hT / "$GITHUB_WORKSPACE"
-        sudo -E apt-get -qq update
-        sudo -E apt-get -qq install --no-install-recommends ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libpython3-dev libreadline-dev libssl-dev libtool lrzsz mkisofs msmtp ninja-build p7zip p7zip-full patch pkgconf python2.7 python3 python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev
-        sudo -E apt-get -qq autoremove --purge
-        sudo -E apt-get -qq clean
-        sudo timedatectl set-timezone "$TZ"
+        bash "$GITHUB_WORKSPACE/.github/scripts/setup-build-env.sh"
 
     - name: Download prepared source
       uses: actions/download-artifact@main
@@ -231,10 +231,19 @@ jobs:
     - name: Compile the firmware
       id: compile
       run: |
+        set -euo pipefail
         cd openwrt
         echo -e "$(nproc) thread compile"
-        make -j$(nproc) || make -j1 || make -j1 V=s
-        grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
+        if ! make -j"$(nproc)" ; then
+          echo "::warning::Parallel build failed; retrying single-threaded"
+          make -j1
+        fi
+        target_dir="$(find bin/targets -mindepth 2 -maxdepth 2 -type d | head -n 1)"
+        if [ -z "${target_dir:-}" ]; then
+          echo "::error::Build completed without producing bin/targets/<platform>/<device>"
+          exit 1
+        fi
+        grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME || true
         echo "status=success" >> $GITHUB_OUTPUT
 
     - name: Check space usage
@@ -253,8 +262,18 @@ jobs:
       id: organize
       if: env.UPLOAD_FIRMWARE == 'true' && !cancelled()
       run: |
-        cd openwrt/bin/targets/*/*
+        set -euo pipefail
+        target_dir="$(find openwrt/bin/targets -mindepth 2 -maxdepth 2 -type d | head -n 1)"
+        if [ -z "${target_dir:-}" ]; then
+          echo "::error::No firmware target directory exists after compilation"
+          exit 1
+        fi
+        cd "$target_dir"
         rm -rf packages
+        if ! find . -mindepth 1 -maxdepth 1 -type f -print -quit | grep -q .; then
+          echo "::error::No firmware images were produced"
+          exit 1
+        fi
         tar -czf "$GITHUB_WORKSPACE/firmware.tar.gz" .
         echo "status=success" >> $GITHUB_OUTPUT
 
