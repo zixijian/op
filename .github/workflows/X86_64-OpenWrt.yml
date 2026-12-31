@@ -276,7 +276,7 @@ jobs:
         set -euo pipefail
         cd openwrt
         echo -e "$(nproc) thread compile"
-        if ! make -j"$(nproc)" V=sc ; then
+        if ! make -j"$(nproc)" ; then
           echo "::warning::Parallel build failed; retrying single-threaded"
           make -j1 V=sc
         fi
