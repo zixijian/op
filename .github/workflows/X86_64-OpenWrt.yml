@@ -225,6 +225,7 @@ jobs:
       uses: stupidloud/cachewrtbuild@main
       with:
         ccache: 'true'
+        toolchain: 'false'
         prefix: ${{ github.workspace }}/openwrt
 
     - name: Compile the firmware
