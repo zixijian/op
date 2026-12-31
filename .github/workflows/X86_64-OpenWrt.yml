@@ -18,13 +18,36 @@ concurrency:
 
 on:
   repository_dispatch:
+    types: [Source Code Update]
   workflow_dispatch:
+    inputs:
+      operation:
+        description: Workflow operation
+        required: true
+        type: choice
+        options:
+          - build
+          - check
+        default: build
+      build_profile:
+        description: Build profile
+        required: true
+        type: choice
+        options:
+          - gdq
+          - custom
+        default: gdq
+
+permissions:
+  actions: write
+  contents: write
 
 env:
   REPO_URL: https://github.com/coolsnowwolf/lede
   REPO_BRANCH: master
   FEEDS_CONF: feeds.conf.default
-  CONFIG_FILE: x86_64.config
+  BUILD_PROFILE: ${{ inputs.build_profile || 'gdq' }}
+  CONFIG_FILE: ${{ inputs.build_profile == 'custom' && '.config' || 'x86_64.config' }}
   DIY_P1_SH: diy-part1.sh
   DIY_P2_SH: diy-part2.sh
   UPLOAD_BIN_DIR: false
@@ -33,7 +56,42 @@ env:
   TZ: Asia/Shanghai
 
 jobs:
+  check_source:
+    if: github.event_name == 'workflow_dispatch' && inputs.operation == 'check'
+    runs-on: ubuntu-22.04
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+      revision: ${{ steps.upstream.outputs.revision }}
+    steps:
+    - name: Get upstream revision
+      id: upstream
+      run: |
+        revision="$(git ls-remote "$REPO_URL" "refs/heads/$REPO_BRANCH" | awk 'NR == 1 { print $1 }')"
+        if ! [[ "$revision" =~ ^[0-9a-f]{40}$ ]]; then
+          echo "::error::Could not resolve upstream branch $REPO_BRANCH"
+          exit 1
+        fi
+        echo "revision=$revision" >> "$GITHUB_OUTPUT"
+
+    - name: Check whether upstream changed
+      id: cache
+      uses: actions/cache/restore@v4
+      with:
+        path: .commitHash
+        key: commitHash_${{ steps.upstream.outputs.revision }}
+
+    - name: Set update result
+      id: compare
+      run: |
+        if [ "${{ steps.cache.outputs.cache-hit }}" = "true" ]; then
+          echo "changed=false" >> "$GITHUB_OUTPUT"
+        else
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+        fi
+
   prepare:
+    needs: check_source
+    if: ${{ always() && (github.event_name != 'workflow_dispatch' || inputs.operation != 'check' || needs.check_source.outputs.changed == 'true') }}
     runs-on: ubuntu-22.04
     timeout-minutes: 360
 
@@ -86,12 +144,17 @@ jobs:
     - name: Load custom configuration
       run: |
         [ -e files ] && mv files openwrt/files
+        if [ "$BUILD_PROFILE" = "custom" ] && [ ! -e "$CONFIG_FILE" ]; then
+          echo "::error::Custom profile selected but .config is missing"
+          exit 1
+        fi
         [ -e $CONFIG_FILE ] && mv $CONFIG_FILE openwrt/.config
         chmod +x $DIY_P2_SH
         cd openwrt
         $GITHUB_WORKSPACE/$DIY_P2_SH
 
     - name: Validate GDQ configuration
+      if: env.BUILD_PROFILE == 'gdq'
       run: |
         cd openwrt
         make defconfig
@@ -144,6 +207,10 @@ jobs:
         [ "$missing" = "0" ]
         echo "GDQ configuration validation passed."
 
+    - name: Normalize custom configuration
+      if: env.BUILD_PROFILE == 'custom'
+      run: cd openwrt && make defconfig
+
     - name: Download package
       id: package
       run: |
@@ -171,7 +238,8 @@ jobs:
         retention-days: 1
 
   build:
-    needs: prepare
+    needs: [check_source, prepare]
+    if: ${{ always() && needs.prepare.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.operation != 'check' || needs.check_source.outputs.changed == 'true') }}
     runs-on: ubuntu-22.04
     timeout-minutes: 360
 
@@ -196,15 +264,21 @@ jobs:
         toolchain: 'false'
         prefix: ${{ github.workspace }}/openwrt
 
+    - name: Regenerate build configuration
+      run: |
+        set -euo pipefail
+        cd openwrt
+        make defconfig 2>&1 | tee "$RUNNER_TEMP/defconfig.log"
+
     - name: Compile the firmware
       id: compile
       run: |
         set -euo pipefail
         cd openwrt
         echo -e "$(nproc) thread compile"
-        if ! make -j"$(nproc)" ; then
+        if ! make -j"$(nproc)" V=sc ; then
           echo "::warning::Parallel build failed; retrying single-threaded"
-          make -j1
+          make -j1 V=sc
         fi
         target_dir="$(find bin/targets -mindepth 2 -maxdepth 2 -type d | head -n 1)"
         if [ -z "${target_dir:-}" ]; then
@@ -228,7 +302,7 @@ jobs:
 
     - name: Organize files
       id: organize
-      if: env.UPLOAD_FIRMWARE == 'true' && !cancelled()
+      if: success() && env.UPLOAD_FIRMWARE == 'true'
       run: |
         set -euo pipefail
         target_dir="$(find openwrt/bin/targets -mindepth 2 -maxdepth 2 -type d | head -n 1)"
@@ -255,7 +329,8 @@ jobs:
         retention-days: 1
 
   publish:
-    needs: build
+    needs: [check_source, build]
+    if: ${{ always() && needs.build.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.operation != 'check' || needs.check_source.outputs.changed == 'true') }}
     runs-on: ubuntu-22.04
 
     steps:
@@ -290,6 +365,17 @@ jobs:
         tag_name: ${{ steps.tag.outputs.release_tag }}
         body_path: release.txt
         files: firmware-output/*
+
+    - name: Record successfully built upstream revision
+      if: github.event_name == 'workflow_dispatch' && inputs.operation == 'check'
+      run: echo "${{ needs.check_source.outputs.revision }}" > .commitHash
+
+    - name: Cache successfully built upstream revision
+      if: github.event_name == 'workflow_dispatch' && inputs.operation == 'check'
+      uses: actions/cache/save@v4
+      with:
+        path: .commitHash
+        key: commitHash_${{ needs.check_source.outputs.revision }}
 
     - name: Delete workflow runs
       uses: Mattraks/delete-workflow-runs@main
