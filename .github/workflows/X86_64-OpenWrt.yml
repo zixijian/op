@@ -104,12 +104,13 @@ jobs:
         df -hT $PWD
         git clone --depth 1 $REPO_URL -b $REPO_BRANCH openwrt
 
-    - name: Cache
-      uses: stupidloud/cachewrtbuild@main
+    - name: Restore compiler cache
+      uses: actions/cache/restore@v4
       with:
-        ccache: 'true'
-        toolchain: 'false'
-        prefix: ${{ github.workspace }}/openwrt
+        path: openwrt/.ccache
+        key: openwrt-ccache-${{ runner.os }}-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          openwrt-ccache-${{ runner.os }}-x86_64-
 
     - name: Load custom feeds
       run: |
@@ -261,9 +262,12 @@ jobs:
 
     - name: Compile the firmware
       id: compile
+      timeout-minutes: 330
       run: |
         set -euo pipefail
         cd openwrt
+        sed -i '/^CONFIG_CCACHE=/d; /^# CONFIG_CCACHE is not set$/d' .config
+        echo 'CONFIG_CCACHE=y' >> .config
         make defconfig
         echo -e "$(nproc) thread compile"
         if ! make -j"$(nproc)" ; then
@@ -277,6 +281,14 @@ jobs:
         fi
         grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME || true
         echo "status=success" >> $GITHUB_OUTPUT
+
+    - name: Save compiler cache
+      if: always()
+      uses: actions/cache/save@v4
+      continue-on-error: true
+      with:
+        path: openwrt/.ccache
+        key: openwrt-ccache-${{ runner.os }}-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
 
     - name: Check space usage
       if: (!cancelled())
