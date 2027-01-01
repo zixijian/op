@@ -270,6 +270,17 @@ jobs:
         cd openwrt
         make defconfig 2>&1 | tee "$RUNNER_TEMP/defconfig.log"
 
+    - name: Verify host m4
+      run: |
+        set -euo pipefail
+        cd openwrt
+        if ! staging_dir/host/bin/m4 --version >/dev/null 2>&1; then
+          echo "::warning::Host m4 is missing or unusable; rebuilding it"
+          make tools/m4/clean
+          make tools/m4/compile V=s
+        fi
+        staging_dir/host/bin/m4 --version
+
     - name: Compile the firmware
       id: compile
       run: |
