@@ -21,7 +21,7 @@
 | IPv6 | `ipv6helper`、`luci-proto-ipv6`、`odhcp6c`、`odhcpd-ipv6only`、`6in4`、`ip6tables*` 及 sysctl 转发默认值 |
 | Docker | 启用 `dockerd`、`docker`、`docker-compose`、`luci-app-dockerman`，数据目录 `/opt/docker/`，默认开机启用 |
 | 散热控制 | 无风扇被动散热：默认关闭 turbo 并限制在 2.0 GHz，75°C 降到 1.6 GHz、85°C 降到 1.2 GHz，降至 60°C 以下恢复 2.0 GHz |
-| 插件 | 路由器上 68 个 `luci-app-*` 全部覆盖或等价替代；最终配置选中 91 个 LuCI 应用、5 个主题、401 个 `=y` 软件包 |
+| 插件 | 路由器上 68 个 `luci-app-*` 全部覆盖或等价替代；最终配置选中 79 个 LuCI 应用、5 个主题、383 个 `=y` 软件包 |
 | 云编译 | `.github/workflows/X86_64-OpenWrt.yml`，增加 `make defconfig` 后的关键项强校验 |
 
 ---
@@ -130,7 +130,7 @@
 | `files/usr/libexec/gdq-thermal` | 温控守护脚本：关闭 turbo、设置 CPU 上限并按温度自动降频/恢复 |
 | `files/etc/init.d/gdq-thermal` | procd 服务入口，开机启动温控守护 |
 | `files/etc/uci-defaults/97-gdq-thermal` | 首次启动/升级后启用温控服务，并把温控配置加入 sysupgrade 保留列表 |
-| `.github/workflows/X86_64-OpenWrt.yml` | 在 `make defconfig` 后校验关键符号，防止关键插件被静默丢弃；记录 LEDE/feed/独立插件仓库的精确 commit 到固件 `/etc/gdq-feed-revisions`；保留原有编译、制品、Release 流程 |
+| `.github/workflows/X86_64-OpenWrt.yml` | 校验 APK/firewall4/ccache/关键插件；修复 nginx APK 依赖、启用 ccache 与下载缓存；`make -j24 -l6` 并发构建；记录 LEDE/feed/独立插件仓库 commit 到 `/etc/gdq-feed-revisions` |
 
 ### 2.1 软件源顺序与去重策略
 
@@ -260,7 +260,7 @@ CONFIG_PACKAGE_firewall4=y
 
 ### 2.7 插件覆盖与替代关系
 
-路由器 68 个 LuCI 应用中，除以下 3 个旧名称外，其余全部保留同名或等价能力；最终配置共 91 个 LuCI 应用（含仓库原有额外插件）：
+路由器 68 个 LuCI 应用中，除以下 3 个旧名称外，其余全部保留同名或等价能力；最终配置共 79 个 LuCI 应用（含仓库原有额外插件）：
 
 | 原 GDQ 插件 | 适配后的包 | 说明 |
 | --- | --- | --- |
@@ -292,7 +292,7 @@ CONFIG_PACKAGE_firewall4=y
 
 代理插件子选项已按当前 feed 的 Makefile 重写：
 
-- passwall：启用 Nftables 透明代理，包含 Geoview、SmartDNS、HAProxy、Hysteria、NaiveProxy、Shadowsocks Rust 客户端/服务端、ShadowsocksR Libev 客户端/服务端、Shadow TLS、Simple Obfs、Sing-box、V2ray Geodata、V2ray Plugin、Xray、Xray Plugin。
+- passwall：启用 Nftables 透明代理，包含 Geoview、HAProxy、Hysteria、NaiveProxy、Shadowsocks Rust 客户端/服务端、ShadowsocksR Libev 客户端/服务端、Shadow TLS、Simple Obfs、Sing-box、V2ray Geodata、V2ray Plugin、Xray、Xray Plugin。
 - passwall2：启用 Nftables 透明代理与 Basic Core All，包含 HAProxy、Shadowsocks Rust、ShadowsocksR Libev、Simple Obfs、V2ray Plugin 等。
 - ssr-plus：启用 Nftables 透明代理，包含 ChinaDNS-NG、DNS2SOCKS、DNS2SOCKS-Rust、DNS2TCP、DNSProxy、MosDNS、Hysteria、TUIC、Shadow TLS、IPT2Socks、Kcptun、NaiveProxy、Redsocks2、Shadowsocks Rust/Libev、Simple Obfs、V2ray Plugin、ShadowsocksR Libev、Trojan、Xray 等。
 
@@ -426,11 +426,64 @@ CONFIG_VERSION_REPO="https://mirrors.tuna.tsinghua.edu.cn/openwrt/releases/%V"
    - 问题：`kenzo`、`small`、`smallpkg` 和两个 sirpdboy 单包仓库都跟随上游 HEAD，未来构建可能与本次验证版本不同。
    - 方案：workflow 在 `feeds update/install` 后将 LEDE 提交、所有 feed 仓库提交和两个单包仓库提交写入固件 `/etc/gdq-feed-revisions`，并随构建产物保存；发布前可据此把关键 feed 用 `^commit` 固定到验证过的版本，实现完全可复现构建。
 
+### 2.13 2027-01-02 构建失败复盘与修复
+
+对下载的 Action 日志（`/sdcard/logs_143765494704.zip`，run 提交 `150d5d1`，2027-01-01）逐步骤分析结果：
+
+- **失败点**：`package/feeds/packages/nginx`（ssl 变体）在生成 APK 包时失败：
+
+  ```text
+  ERROR: info field 'depends' has invalid value: dependency format is invalid
+  ```
+
+  根因是当前 `packages` feed 的 `net/nginx/Makefile` 使用 `EXTRA_DEPENDS:=nginx-ssl-util (>=1.5-1) (<2)`，APK 打包器将其拼成非法依赖 `nginx-ssl-util>=1.5-1<2`。已修复：
+  - `diy-part2.sh` 在编译前将 `feeds/packages/net/nginx/Makefile` 中的 ` (>=1.5-1) (<2)` 改为 ` (>=1.5-1)`（仅影响使用 nginx 的自定义配置）；
+  - 默认 GDQ 配置同时移除了原机没有的 `luci-app-kodexplorer` 和 `nginx-ssl`，避免无意义地构建 nginx/php8 链。
+
+- **超时原因**：本次运行从 14:04 到 19:30 共约 5 小时 26 分，仍停在编译阶段且后续还有大量重型包（qbittorrent、rclone、transmission、strongswan、openvpn、ocserv 等）；同时下载阶段耗时约 48 分钟，`make defconfig` 后 `CONFIG_CCACHE` 因缺少 `CONFIG_DEVEL` 被丢弃，缓存路径 `openwrt/.ccache` 从未生成，导致缓存保存失败，无法在重试时加速。
+  - 已启用 `CONFIG_DEVEL=y` + `CONFIG_CCACHE=y`，并在 workflow 中再次强制检查 `CONFIG_CCACHE=y`（若被丢弃立即失败，避免浪费数小时）；
+  - 恢复/保存 `openwrt/.ccache`（失败也会尝试保存，下一次重试可命中）；
+  - 新增 `openwrt/dl` 下载缓存，降低重复下载约 48 分钟的开销；下载命令改为 `make -j24 download`，失败回退单线程；
+  - 编译改为上游同款 `make -j24 -l"$(($(nproc) + 2))"`，失败回退 `make -j1 V=s`；
+  - 编译步骤超时设为 295 分钟（总 job 超时 360 分钟），即使首次编译触顶也能在结束前执行缓存保存，下一次运行复用 ccache。
+
+- **精简无用重型包**（原机并无这些包）：移除 `luci-app-airplay2`（连带 ffmpeg/bluez/shairport 等）、`luci-app-aria2`（连带 aria2）、`python3`、`luci-app-unblockmusic` 的 NodeJS 变体、`luci-app-kodexplorer`/`nginx-ssl`、`luci-app-softethervpn`、`luci-app-filebrowser`/`filebrowser`、`luci-app-verysync`、`luci-app-n2n`、`luci-app-store`、`luci-app-adbyby-plus`、`luci-app-ikoolproxy`、`luci-app-smartdns`（及 passwall 的 SmartDNS 选项）等非 GDQ 原机插件；保留原机已有的 airconnect、qbittorrent、transmission、rclone、strongswan、openvpn、ocserv、passwall 等。配置由 490 行/401 包变为 474 行/383 包，显著降低编译时间并减少 fw4/iptables 旧插件冲突。
+
+- **上游重扫**：当前 `coolsnowwolf/lede` master 为 `2ef57e908042112dc4eeb59ff81712e7397dfd88`（2027-01-01），x86 默认内核仍为 6.18.71，版本号 25.12.7；本次上游变更仅涉及 CI workflow、`openssl` 升级 3.5.10 和 aliyun DDNS 脚本，不改变本配置结构。`diy-part2.sh` 的清华源补丁和验证步骤仍适用。
+
+### 2.14 日志中的依赖缺失与 Kconfig 警告清理
+
+`make defconfig` 阶段的警告逐项处理如下：
+
+- **缺失依赖（全部来自未选中的 feed 包）**
+  - `geodata` → 缺少 `xray-geodata`：删除未选中的 `package/feeds/smallpkg/geodata` 链接；
+  - `luci-app-dogcom` → 缺少 `dogcom`：删除对应 feed 包链接；
+  - `luci-app-webdav` → 缺少 `nginx-mod-dav-ext`：删除对应 feed 包链接；
+  - `magpie` → 缺少 `libstdcpp6`/`libgcc1`（旧包名）：删除对应 feed 包链接；
+  - `natflow` → 缺少 `urllogger`：删除对应 feed 包链接；
+  - `luci-app-msd_lite` → 缺少 `luci-app-xupnpd`：该包原机没有，已从 `x86_64.config` 和 feed 链接中移除。
+- **Kconfig 递归依赖**
+  - `luci-app-ssr-plus` ↔ `clashoo`：`clashoo` 以虚拟包名 `mihomo` 与真实 `mihomo` 冲突导致；删除未选中的 `clashoo`/`luci-app-clashoo` 链接；
+  - `luci-app-fchomo`、`luci-app-natmap`（natmap 自依赖）、`luci-app-ua2f`、`luci-app-torbp`、`minieap`：均为未选中包，删除 feed 链接；
+  - `qbittorrent`：`packages/qBittorrent` 与 `smallpkg/qbittorrent` 重复提供同名包，生成两份 `config PACKAGE_qbittorrent` 并触发递归；删除 `package/feeds/smallpkg/qbittorrent`，保留官方 `packages/qBittorrent`；
+  - `mentohust`：smallpkg 的 `MentoHUST-OpenWrt-ipk` 与核心 `package/lean/mentohust` 重名；删除 `package/feeds/smallpkg/MentoHUST-OpenWrt-ipk` 链接，保留核心包（配置中选择的 `mentohust` 与 `luci-app-mentohust` 不受影响）；
+  - `luci-app-ipsec-server` ↔ `strongswan-minimal`/`strongswan-mod-kdf`：把条件依赖改为直接 `+strongswan-minimal`；
+  - `iptables`/`ip6tables`/strongswan ↔ QCA NSS：仅 `package/qca/qca-nss-ecm`（高通平台专用）造成依赖环，删除该子目录即可断开；保留其余 `package/qca` 定义，避免 `mac80211` 和 `luci-app-eqos` 报缺少 `kmod-qca-nss-drv*` 的新警告；
+  - `kmod-oaf` 自循环：`packages` 源的 `open-app-filter` 与 `smallpkg/oaf` 重复定义了 `kmod-oaf`，Kconfig 合并后出现“自己选中自己”。已删除重复的 `package/feeds/smallpkg/oaf`（及 `smallpkg/open-app-filter` 链接），保留官方 `packages/open-app-filter`；它与 `luci-app-oaf` 使用的 `/etc/config/appfilter` 布局一致。
+- **`feeds install -a` 阶段的警告**：多数是逐个 feed 安装时其他 feed 尚未安装的瞬时扫描结果（例如 `libev`、`bc`、`pciutils`、`lm-sensors` 在 packages feed 安装前被引用），不是最终固件缺包；最终 `make defconfig`/编译阶段的真实缺包项已按上述方式清理。
+- **编译阶段的 5 条空内核模块警告**：`kmod-crypto-kpp`、`kmod-lib-crc32c`、`kmod-nf-nat6`、`kmod-nft-nat6`、`kmod-thermal` 均为 LEDE 6.18 上游内核模块打包与内核 Kconfig 符号变化不同步导致的“空包”提示，不是本配置漏选依赖：
+  - `kmod-crypto-kpp`：`target/linux/generic/config-6.18` 中 `CONFIG_CRYPTO_KPP=y`，KPP 已直接内建，不再生成 `kpp.ko`；
+  - `kmod-lib-crc32c`：6.18 将 CRC32C 库并入内建路径，该包 `FILES` 本身也标注了 `libcrc32c.ko@lt6.18`，x86 配置中 `CONFIG_CRC32=y`、`CONFIG_CRYPTO_CRC32C=y`；
+  - `kmod-nf-nat6` / `kmod-nft-nat6`：6.18 已将 IPv6 NAT 合并进 `nf_nat`/`nft_nat`，旧的 `CONFIG_NF_NAT_IPV6`、`CONFIG_NFT_MASQ_IPV6`/`CONFIG_NFT_REDIR_IPV6` 不再对应独立模块；实际提供 IPv6 NAT 的 `kmod-nft-nat` 仍会正常构建并安装 nft_nat/nft_masq/nft_redir；
+  - `kmod-thermal`：x86 目标配置中 `CONFIG_THERMAL=y` 已内建，该包本身只有 KCONFIG 配置、没有 `.ko` 文件；`/sys/class/thermal` 与 cpufreq 温控仍然可用。
+  - 因此未修改上游 `include/kernel.mk` 的打包逻辑，避免改变 x86 内核配置；这些警告不影响 IPv6/NAT、Docker、温控或加密功能，后续上游同步内核模块定义后会自动消失。
+- **第三方 configure 编译警告**：如 `--disable-nls` 未识别、交叉工具未带 host triplet、`-Wdeprecated-declarations`、`-Wformat-nonliteral`、modpost 缺少 `MODULE_DESCRIPTION` 等，均来自上游第三方软件包自身的构建系统，不影响固件产物；日志中已无其他缺失依赖警告。
+
 ---
 
 ## 3. 完整编译配置
 
-完整文件为仓库根目录的 `x86_64.config`（共 490 行，401 个 `CONFIG_PACKAGE_*=y`），其全文见文末附录。核心配置如下：
+完整文件为仓库根目录的 `x86_64.config`（共 474 行，383 个 `CONFIG_PACKAGE_*=y`），其全文见文末附录。核心配置如下：
 
 ```text
 CONFIG_TARGET_x86=y
@@ -467,7 +520,7 @@ CONFIG_PACKAGE_luci-app-dockerman=y
 
 1. Target / Image：x86_64 Generic，GPT/EFI，16 MiB kernel + 1024 MiB rootfs。
 2. 文件系统 / USB / 无线 / 固件驱动：保留原配置的大部分驱动和固件选择，覆盖常见 USB 网卡、Wi-Fi、NFS/CIFS/exFAT/ntfs3 等。
-3. 应用与主题：91 个 LuCI 应用，5 个主题。
+3. 应用与主题：79 个 LuCI 应用，5 个主题。
 4. 3G/4G、SDCard、KVM、OpenSSL、常用工具、Shortcut/TurboACC、IPv6。
 5. 本次新增的 Docker、IPv6 显式包、代理子选项和 GDQ 插件。
 
@@ -672,6 +725,10 @@ CONFIG_TARGET_x86=y
 CONFIG_TARGET_x86_64=y
 CONFIG_TARGET_x86_64_DEVICE_generic=y
 
+# Build performance (needed for ccache; does not change runtime behavior)
+CONFIG_DEVEL=y
+CONFIG_CCACHE=y
+
 # Default package repository: Tsinghua TUNA OpenWrt mirror
 CONFIG_VERSION_REPO="https://mirrors.tuna.tsinghua.edu.cn/openwrt/releases/%V"
 
@@ -857,13 +914,11 @@ CONFIG_PACKAGE_rt73-usb-firmware=y
 CONFIG_PACKAGE_rtl8192cu-firmware=y
 
 # Applications
-CONFIG_PACKAGE_luci-app-adbyby-plus=y
 CONFIG_PACKAGE_luci-app-adguardhome=y
-CONFIG_PACKAGE_luci-app-airplay2=y
+CONFIG_PACKAGE_airconnect=y
 CONFIG_PACKAGE_luci-app-alist=y
 # CONFIG_PACKAGE_luci-app-amule is not set
 CONFIG_PACKAGE_luci-app-argon-config=y
-CONFIG_PACKAGE_luci-app-aria2=y
 CONFIG_PACKAGE_luci-app-arpbind=y
 CONFIG_PACKAGE_luci-app-autoreboot=y
 CONFIG_PACKAGE_luci-app-cifs-mount=y
@@ -873,23 +928,18 @@ CONFIG_PACKAGE_luci-app-diskman=y
 CONFIG_PACKAGE_luci-app-diskman_INCLUDE_btrfs_progs=y
 CONFIG_PACKAGE_luci-app-diskman_INCLUDE_lsblk=y
 CONFIG_PACKAGE_luci-app-eqos=y
-CONFIG_PACKAGE_luci-app-filebrowser=y
 CONFIG_PACKAGE_luci-app-filetransfer=y
 CONFIG_PACKAGE_luci-app-firewall=y
 CONFIG_PACKAGE_luci-app-frpc=y
 CONFIG_PACKAGE_luci-app-frps=y
 # CONFIG_PACKAGE_luci-app-guest-wifi is not set
 CONFIG_PACKAGE_luci-app-hd-idle=y
-CONFIG_PACKAGE_luci-app-ikoolproxy=y
-CONFIG_PACKAGE_luci-app-kodexplorer=y
 CONFIG_PACKAGE_luci-app-minidlna=y
 # CONFIG_PACKAGE_luci-app-mjpg-streamer is not set
 CONFIG_PACKAGE_luci-app-mosdns=y
-CONFIG_PACKAGE_luci-app-msd_lite=y
 # CONFIG_PACKAGE_luci-app-music-remote-center is not set
 CONFIG_PACKAGE_luci-app-mwan3=y
 CONFIG_PACKAGE_luci-app-mwan3helper=y
-CONFIG_PACKAGE_luci-app-n2n=y
 CONFIG_PACKAGE_luci-app-netdata=y
 CONFIG_PACKAGE_luci-app-nfs=y
 CONFIG_PACKAGE_luci-app-nlbwmon=y
@@ -909,12 +959,9 @@ CONFIG_PACKAGE_luci-app-rclone=y
 # CONFIG_PACKAGE_luci-app-samba is not set
 CONFIG_PACKAGE_luci-app-samba4=y
 CONFIG_PACKAGE_luci-app-serverchan=y
-CONFIG_PACKAGE_luci-app-smartdns=y
 CONFIG_PACKAGE_luci-app-socat=y
-CONFIG_PACKAGE_luci-app-softethervpn=y
 CONFIG_PACKAGE_luci-app-sqm=y
 CONFIG_PACKAGE_luci-app-ssr-plus=y
-CONFIG_PACKAGE_luci-app-store=y
 CONFIG_PACKAGE_luci-app-syncdial=y
 CONFIG_PACKAGE_luci-app-transmission=y
 CONFIG_PACKAGE_luci-app-ttyd=y
@@ -924,11 +971,9 @@ CONFIG_PACKAGE_luci-app-udpxy=y
 CONFIG_PACKAGE_luci-app-uhttpd=y
 CONFIG_PACKAGE_luci-app-unblockmusic=y
 CONFIG_PACKAGE_luci-app-unblockmusic_INCLUDE_UnblockNeteaseMusic_Go=y
-CONFIG_PACKAGE_luci-app-unblockmusic_INCLUDE_UnblockNeteaseMusic_NodeJS=y
 CONFIG_PACKAGE_luci-app-upnp=y
 CONFIG_PACKAGE_luci-app-usb-printer=y
 CONFIG_PACKAGE_luci-app-uugamebooster=y
-CONFIG_PACKAGE_luci-app-verysync=y
 CONFIG_PACKAGE_luci-app-vlmcsd=y
 CONFIG_PACKAGE_luci-app-vsftpd=y
 # CONFIG_PACKAGE_luci-app-watchcat is not set
@@ -968,10 +1013,6 @@ CONFIG_PACKAGE_libplist=y
 CONFIG_PACKAGE_libusbmuxd-utils=y
 CONFIG_PACKAGE_usbmuxd=y
 
-# Python3
-CONFIG_PACKAGE_python-pip-conf=y
-CONFIG_PACKAGE_python3=y
-
 # KVM
 CONFIG_PACKAGE_kmod-kvm-amd=y
 CONFIG_PACKAGE_kmod-kvm-intel=y
@@ -1002,7 +1043,6 @@ CONFIG_OPENVPN_openssl_ENABLE_SERVER=y
 CONFIG_OPENVPN_openssl_ENABLE_SMALL=y
 
 # Software
-CONFIG_PACKAGE_ariang=y
 CONFIG_PACKAGE_automount=y
 CONFIG_PACKAGE_autosamba=y
 CONFIG_PACKAGE_bsdtar=y
@@ -1038,8 +1078,6 @@ CONFIG_PACKAGE_whereis=y
 CONFIG_PACKAGE_wireless-tools=y
 CONFIG_PACKAGE_wpad-openssl=y
 CONFIG_PACKAGE_zsh=y
-CONFIG_PACKAGE_nginx-ssl=y
-CONFIG_PACKAGE_filebrowser=y
 CONFIG_PACKAGE_curl=y
 
 # Ipv6 Support
@@ -1108,7 +1146,6 @@ CONFIG_PACKAGE_luci-proto-ppp=y
 # Proxy plugin options (current feed schema)
 CONFIG_PACKAGE_luci-app-passwall_Nftables_Transparent_Proxy=y
 CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Geoview=y
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_SmartDNS=y
 CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Haproxy=y
 CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Hysteria=y
 CONFIG_PACKAGE_luci-app-passwall_INCLUDE_NaiveProxy=y

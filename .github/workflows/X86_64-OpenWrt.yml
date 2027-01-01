@@ -112,6 +112,15 @@ jobs:
         restore-keys: |
           openwrt-ccache-${{ runner.os }}-x86_64-
 
+    - name: Restore download cache
+      uses: actions/cache/restore@v4
+      with:
+        path: openwrt/dl
+        key: openwrt-dl-${{ runner.os }}-${{ hashFiles('x86_64.config') }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          openwrt-dl-${{ runner.os }}-${{ hashFiles('x86_64.config') }}-
+          openwrt-dl-${{ runner.os }}-
+
     - name: Load custom feeds
       run: |
         [ -e $FEEDS_CONF ] && mv $FEEDS_CONF openwrt/feeds.conf.default
@@ -188,6 +197,8 @@ jobs:
         CONFIG_PACKAGE_luci-app-lucky
         CONFIG_PACKAGE_luci-app-ddns-go
         CONFIG_PACKAGE_bash
+        CONFIG_DEVEL
+        CONFIG_CCACHE
         EOF
         if grep -qx 'CONFIG_GRUB_IMAGES=y' .config; then
           echo "::error::MBR GRUB_IMAGES must stay disabled; only the GPT/EFI image preserves GDQ partition 3 on sysupgrade"
@@ -217,9 +228,17 @@ jobs:
       id: package
       run: |
         cd openwrt
-        make download -j$(nproc)
+        make -j24 download || make -j1 V=s download
         find dl -size -1024c -exec ls -l {} \;
         find dl -size -1024c -exec rm -f {} \;
+
+    - name: Save download cache
+      if: always()
+      uses: actions/cache/save@v4
+      continue-on-error: true
+      with:
+        path: openwrt/dl
+        key: openwrt-dl-${{ runner.os }}-${{ hashFiles('x86_64.config') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
     - name: Verify host m4
       run: |
@@ -262,17 +281,20 @@ jobs:
 
     - name: Compile the firmware
       id: compile
-      timeout-minutes: 330
+      timeout-minutes: 295
       run: |
         set -euo pipefail
         cd openwrt
+        grep -qx 'CONFIG_DEVEL=y' .config || echo 'CONFIG_DEVEL=y' >> .config
         sed -i '/^CONFIG_CCACHE=/d; /^# CONFIG_CCACHE is not set$/d' .config
         echo 'CONFIG_CCACHE=y' >> .config
         make defconfig
-        echo -e "$(nproc) thread compile"
-        if ! make -j"$(nproc)" ; then
+        grep -qx 'CONFIG_CCACHE=y' .config || { echo "::error::CONFIG_CCACHE was dropped by make defconfig"; exit 1; }
+        mkdir -p .ccache
+        echo -e "$(nproc) thread compile (make -j24 -l$(($(nproc) + 2)))"
+        if ! make -j24 -l"$(($(nproc) + 2))" ; then
           echo "::warning::Parallel build failed; retrying single-threaded"
-          make -j1 V=sc
+          make -j1 V=s
         fi
         target_dir="$(find bin/targets -mindepth 2 -maxdepth 2 -type d | head -n 1)"
         if [ -z "${target_dir:-}" ]; then

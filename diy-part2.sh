@@ -45,6 +45,64 @@ sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/collections/luci/M
 sed -i 's#http://mirrors.pku.edu.cn/immortalwrt/releases/25.12.2#https://mirrors.tuna.tsinghua.edu.cn/openwrt/releases/%V#g; s#http://mirrors.pku.edu.cn/immortalwrt/releases/24.10.7#https://mirrors.tuna.tsinghua.edu.cn/openwrt/releases/%V#g' package/base-files/image-config.in
 sed -i 's|http://mirrors.pku.edu.cn/immortalwrt/releases/\$(if \$(CONFIG_USE_APK),25.12.2,24.10.7)|https://mirrors.tuna.tsinghua.edu.cn/openwrt/releases/$(VERSION_NUMBER)|' include/version.mk
 
+# APK metadata does not accept nginx's combined ">=1.5-1<2" dependency that
+# the current packages feed generates from EXTRA_DEPENDS. Drop the second
+# constraint so custom profiles selecting nginx can still package/install.
+if [ -f feeds/packages/net/nginx/Makefile ]; then
+	sed -i 's/ (>=1.5-1) (<2)/ (>=1.5-1)/g' feeds/packages/net/nginx/Makefile
+fi
+
+# Remove unselected feed packages whose upstream Makefiles reference missing
+# packages or create Kconfig cycles. These are not part of the GDQ config.
+for pkg in \
+	package/feeds/smallpkg/geodata \
+	package/feeds/smallpkg/luci-app-dogcom \
+	package/feeds/smallpkg/luci-app-webdav \
+	package/feeds/smallpkg/magpie \
+	package/feeds/smallpkg/natflow \
+	package/feeds/*/luci-app-msd_lite \
+	package/feeds/*/luci-app-fchomo \
+	package/feeds/*/luci-app-natmap \
+	package/feeds/*/luci-app-ua2f \
+	package/feeds/*/luci-app-torbp \
+	package/feeds/packages/minieap \
+	package/feeds/*/luci-app-minieap \
+	package/feeds/*/clashoo \
+	package/feeds/*/luci-app-clashoo \
+	package/feeds/smallpkg/oaf \
+	package/feeds/smallpkg/open-app-filter \
+	package/feeds/smallpkg/qbittorrent \
+	package/feeds/smallpkg/MentoHUST-OpenWrt-ipk; do
+	if [ -L "$pkg" ]; then
+		rm -f "$pkg"
+	fi
+done
+
+# kmod-oaf is provided by the official packages feed (open-app-filter) and
+# was also duplicated by the obsolete smallpkg/oaf package. The duplicate
+# definition made Kconfig emit "PACKAGE_kmod-oaf is selected by
+# PACKAGE_kmod-oaf"; only the packages feed copy is kept (matching
+# luci-app-oaf and its /etc/config/appfilter layout).
+
+# qbittorrent is provided by both packages/qBittorrent and smallpkg/qbittorrent.
+# The smallpkg link is removed above so there is only one Kconfig definition of
+# PACKAGE_qbittorrent (the official packages feed one is kept). MentoHUST has
+# the same duplicate-package situation with the core package/lean/mentohust.
+
+# QCA NSS ECM is only used on TARGET_qualcommax and creates an
+# iptables/ip6tables/strongswan Kconfig dependency cycle. Remove only the ECM
+# package and keep the other QCA NSS definitions so mac80211/luci-app-eqos
+# references to kmod-qca-nss-drv* still resolve without missing-dependency
+# warnings.
+rm -rf package/qca/qca-nss-ecm
+
+# luci-app-ipsec-server: replace the Kconfig conditional dependency on
+# strongswan-minimal with a direct dependency, breaking the
+# strongswan-minimal <-> strongswan-mod-kdf recursive select cycle.
+if [ -f feeds/smallpkg/luci-app-ipsec-server/Makefile ]; then
+	sed -i 's#^\([[:space:]]*\)+(PACKAGE_strongswan-mod-kdf||PACKAGE_strongswan-mod-openssl||PACKAGE_strongswan-mod-wolfssl):strongswan-minimal#\1+strongswan-minimal#' feeds/smallpkg/luci-app-ipsec-server/Makefile
+fi
+
 # Show the kernel that upstream LEDE selected for this build.
 KERNEL_PATCHVER=$(sed -n 's/^KERNEL_PATCHVER:=//p' target/linux/x86/Makefile)
 KERNEL_TESTING_PATCHVER=$(sed -n 's/^KERNEL_TESTING_PATCHVER:=//p' target/linux/x86/Makefile)
