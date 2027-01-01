@@ -89,7 +89,7 @@ jobs:
           echo "changed=true" >> "$GITHUB_OUTPUT"
         fi
 
-  prepare:
+  build:
     needs: check_source
     if: ${{ always() && (github.event_name != 'workflow_dispatch' || inputs.operation != 'check' || needs.check_source.outputs.changed == 'true') }}
     runs-on: ubuntu-22.04
@@ -219,57 +219,6 @@ jobs:
         find dl -size -1024c -exec ls -l {} \;
         find dl -size -1024c -exec rm -f {} \;
 
-    - name: Package prepared source
-      run: |
-        tar -czf openwrt.tar.gz \
-          --exclude=openwrt/build_dir \
-          --exclude=openwrt/staging_dir \
-          --exclude=openwrt/bin \
-          --exclude=openwrt/tmp \
-          openwrt
-        df -hT
-
-    - name: Upload prepared source
-      uses: actions/upload-artifact@main
-      with:
-        name: openwrt-prepared-source
-        path: openwrt.tar.gz
-        compression-level: 0
-        retention-days: 1
-
-  build:
-    needs: [check_source, prepare]
-    if: ${{ always() && needs.prepare.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.operation != 'check' || needs.check_source.outputs.changed == 'true') }}
-    runs-on: ubuntu-22.04
-    timeout-minutes: 360
-
-    steps:
-    - name: Checkout
-      uses: actions/checkout@main
-
-    - name: Download prepared source
-      uses: actions/download-artifact@main
-      with:
-        name: openwrt-prepared-source
-
-    - name: Extract prepared source
-      run: |
-        tar -xzf openwrt.tar.gz
-        df -hT $PWD
-
-    - name: Cache
-      uses: stupidloud/cachewrtbuild@main
-      with:
-        ccache: 'true'
-        toolchain: 'false'
-        prefix: ${{ github.workspace }}/openwrt
-
-    - name: Regenerate build configuration
-      run: |
-        set -euo pipefail
-        cd openwrt
-        make defconfig 2>&1 | tee "$RUNNER_TEMP/defconfig.log"
-
     - name: Verify host m4
       run: |
         set -euo pipefail
@@ -280,6 +229,21 @@ jobs:
           make tools/m4/compile V=s
         fi
         staging_dir/host/bin/m4 --version
+
+    - name: Verify host Bison data
+      run: |
+        set -euo pipefail
+        cd openwrt
+        bison_data=staging_dir/host/share/bison/m4sugar/m4sugar.m4
+        if [ ! -s "$bison_data" ]; then
+          echo "::warning::Host Bison data is missing; rebuilding Bison"
+          make tools/bison/clean
+          make tools/bison/compile V=s
+        fi
+        if [ ! -s "$bison_data" ]; then
+          echo "::error::Host Bison data is still missing after rebuilding Bison"
+          exit 1
+        fi
 
     - name: Compile the firmware
       id: compile
@@ -339,24 +303,11 @@ jobs:
         compression-level: 0
         retention-days: 1
 
-  publish:
-    needs: [check_source, build]
-    if: ${{ always() && needs.build.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.operation != 'check' || needs.check_source.outputs.changed == 'true') }}
-    runs-on: ubuntu-22.04
-
-    steps:
-    - name: Download firmware directory
-      if: env.UPLOAD_FIRMWARE == 'true'
-      uses: actions/download-artifact@main
-      with:
-        name: OpenWrt_firmware
-        path: firmware
-
     - name: Extract firmware
       if: env.UPLOAD_FIRMWARE == 'true'
       run: |
         mkdir -p firmware-output
-        tar -xzf firmware/firmware.tar.gz -C firmware-output
+        tar -xzf firmware.tar.gz -C firmware-output
         find firmware-output -maxdepth 1 -type f -printf '%p %s bytes\n'
 
     - name: Generate release tag
