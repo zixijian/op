@@ -108,6 +108,7 @@ jobs:
       uses: stupidloud/cachewrtbuild@main
       with:
         ccache: 'true'
+        toolchain: 'false'
         prefix: ${{ github.workspace }}/openwrt
 
     - name: Load custom feeds
@@ -250,6 +251,7 @@ jobs:
       run: |
         set -euo pipefail
         cd openwrt
+        make defconfig
         echo -e "$(nproc) thread compile"
         if ! make -j"$(nproc)" ; then
           echo "::warning::Parallel build failed; retrying single-threaded"
@@ -312,7 +314,7 @@ jobs:
 
     - name: Generate release tag
       id: tag
-      if: env.UPLOAD_RELEASE == 'true' && !cancelled()
+      if: success() && env.UPLOAD_RELEASE == 'true'
       run: |
         echo "release_tag=$(date +"%Y.%m.%d-%H%M")" >> $GITHUB_OUTPUT
         touch release.txt
@@ -320,7 +322,7 @@ jobs:
 
     - name: Upload firmware to release
       uses: softprops/action-gh-release@master
-      if: steps.tag.outputs.status == 'success' && !cancelled()
+      if: success() && steps.tag.outputs.status == 'success'
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       with:
@@ -346,10 +348,16 @@ jobs:
         keep_minimum_runs: 2
 
     - name: Remove old Releases
-      uses: dev-drprasad/delete-older-releases@master
-      if: env.UPLOAD_RELEASE == 'true' && !cancelled()
-      with:
-        keep_latest: 3
-        delete_tags: true
+      if: success() && env.UPLOAD_RELEASE == 'true'
       env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        set -euo pipefail
+        gh release list --limit 1000 \
+          --json tagName,isDraft,publishedAt \
+          --jq 'map(select(.isDraft == false)) | sort_by(.publishedAt) | reverse | .[3:][] | .tagName' |
+        while IFS= read -r tag; do
+          if [ -n "$tag" ]; then
+            gh release delete "$tag" --cleanup-tag --yes
+          fi
+        done
