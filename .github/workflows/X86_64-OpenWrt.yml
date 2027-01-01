@@ -246,6 +246,19 @@ jobs:
           exit 1
         fi
 
+    - name: Install CIPD client
+      run: |
+        set -euo pipefail
+        cipd_dir="$RUNNER_TEMP/cipd"
+        mkdir -p "$cipd_dir"
+        curl --fail --silent --show-error --location \
+          --retry 3 --retry-all-errors \
+          "https://chrome-infra-packages.appspot.com/client?platform=linux-amd64&version=latest" \
+          --output "$cipd_dir/cipd"
+        chmod +x "$cipd_dir/cipd"
+        "$cipd_dir/cipd" help >/dev/null
+        echo "$cipd_dir" >> "$GITHUB_PATH"
+
     - name: Compile the firmware
       id: compile
       run: |
