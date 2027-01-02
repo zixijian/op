@@ -305,11 +305,15 @@ jobs:
         CONFIG_RUST_USE_HOST_LLVM
         CONFIG_RUST_DOWNLOAD_CI_LLVM
         CONFIG_PACKAGE_shadowsocks-rust-sslocal
+        CONFIG_PACKAGE_shadowsocks-rust-ssserver
+        CONFIG_PACKAGE_shadow-tls
+        CONFIG_PACKAGE_luci-app-aliyundrive-webdav
+        CONFIG_PACKAGE_aliyundrive-webdav
         CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Client
+        CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadow_TLS
         CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Shadowsocks_Rust_Client
+        CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Shadowsocks_Rust_Server
         CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Shadow_TLS
-        CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Tuic_Client
-        CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_DNS2SOCKS_RUST
         EOF
         if grep -qx 'CONFIG_GRUB_IMAGES=y' .config; then
           echo "::error::MBR GRUB_IMAGES must stay disabled; only the GPT/EFI image preserves GDQ partition 3 on sysupgrade"
@@ -327,8 +331,8 @@ jobs:
           echo "::error::Kernel debug info/BTF must stay disabled for x86 build speed and disk limits"
           missing=1
         fi
-        if grep -qE '^CONFIG_PACKAGE_(haproxy|smartdns|mihomo)=y|^CONFIG_PACKAGE_luci-app-(passwall|passwall2|ssr-plus)_INCLUDE_(Mihomo|Haproxy|SmartDNS)=y' .config; then
-          echo "::error::Non-Rust heavy proxy options (Haproxy/SmartDNS/Mihomo) got re-enabled; update x86_64.config explicit 'is not set' lines"
+        if grep -qE '^CONFIG_PACKAGE_(haproxy|smartdns|mihomo)=y|^CONFIG_PACKAGE_luci-app-(passwall|passwall2|ssr-plus)_INCLUDE_(Mihomo|Haproxy|SmartDNS|Http_Proxy|GeoData)=y' .config; then
+          echo "::error::Heavy/unwanted proxy options (Haproxy/SmartDNS/Mihomo/Http_Proxy/GeoData) got re-enabled; update x86_64.config explicit 'is not set' lines"
           missing=1
         fi
         grep -E '^CONFIG_(USE_APK|PACKAGE_firewall4|PACKAGE_apk-openssl)=' .config || true

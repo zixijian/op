@@ -21,7 +21,7 @@
 | IPv6 | `ipv6helper`、`luci-proto-ipv6`、`odhcp6c`、`odhcpd-ipv6only`、`6in4`、`ip6tables*` 及 sysctl 转发默认值 |
 | Docker | 启用 `dockerd`、`docker`、`docker-compose`、`luci-app-dockerman`，数据目录 `/opt/docker/`，默认开机启用 |
 | 散热控制 | 无风扇被动散热：默认关闭 turbo 并限制在 2.0 GHz，75°C 降到 1.6 GHz、85°C 降到 1.2 GHz，降至 60°C 以下恢复 2.0 GHz |
-| 插件 | 路由器 68 个 `luci-app-*` 中 61 个同名保留，其余用等价/精简替代；最终配置选中 67 个 LuCI 应用、5 个主题、354 个 `=y` 软件包 |
+| 插件 | 路由器 68 个 `luci-app-*` 中 61 个同名保留，其余用等价/精简替代；最终配置选中 67 个 LuCI 应用、5 个主题、345 个 `=y` 软件包 |
 | 云编译 | `.github/workflows/X86_64-OpenWrt.yml`，增加 `make defconfig` 后的关键项强校验 |
 
 ---
@@ -297,7 +297,7 @@ CONFIG_PACKAGE_firewall4=y
 
 - passwall：启用 Nftables 透明代理，保留 Geoview、Hysteria、NaiveProxy、Shadowsocks Rust 客户端/服务端、ShadowsocksR Libev 客户端/服务端、Shadow TLS、Simple Obfs、Sing-box、V2ray Geodata、V2ray Plugin、Xray、Xray Plugin；继续显式关闭 HAProxy 与 SmartDNS。
 - passwall2：已整体移除（不在原机），不再重复构建。
-- ssr-plus：启用 Nftables 透明代理，保留 ChinaDNS-NG、DNS2SOCKS、DNS2SOCKS-Rust、DNS2TCP、DNSProxy、MosDNS、Hysteria、IPT2Socks、Kcptun、NaiveProxy、Redsocks2、Shadowsocks Rust 客户端/服务端（在 choice 中替代 Shadowsocks Libev 客户端）、Shadow TLS、Simple Obfs、V2ray Plugin、ShadowsocksR Libev 客户端/服务端、Trojan、TUIC、Xray；继续显式关闭 Mihomo。
+- ssr-plus：启用 Nftables 透明代理，保留 ChinaDNS-NG、MosDNS、Kcptun、NaiveProxy、Shadowsocks Rust 客户端/服务端、Shadow TLS、Simple Obfs、V2ray Plugin、ShadowsocksR Libev 客户端/服务端、Xray；继续显式关闭 Mihomo，并关闭当前 helloworld `dev` 分支默认开启但 GDQ 不需要的 Http_Proxy、GeoData。该分支已移除旧版 `DNS2SOCKS`、`DNS2SOCKS-Rust`、`DNS2TCP`、`DNSProxy`、`Hysteria`、`IPT2Socks`、`Redsocks2`、`Trojan`、`TUIC`、`V2ray` 等选项，配置已按 `dev` 分支对齐。
 
 ### 2.8 GDQ 版本标识、默认 shell 与 root 密码
 
@@ -495,9 +495,9 @@ CONFIG_VERSION_REPO="https://mirrors.tuna.tsinghua.edu.cn/openwrt/releases/%V"
 
 - **配置侧修复（最大化压缩编译量）**
   - 新增内核配置：`# CONFIG_KERNEL_DEBUG_INFO is not set`、`# CONFIG_KERNEL_DEBUG_INFO_BTF is not set`、`# CONFIG_KERNEL_KALLSYMS is not set`、`# CONFIG_KERNEL_FTRACE is not set`、`# CONFIG_KERNEL_KPROBES is not set`、`# CONFIG_KERNEL_BPF_EVENTS is not set`，大幅减少内核编译时间、磁盘占用和 ccache 体积；
-  - 移除重型依赖链：`luci-app-aliyundrive-webdav`/`aliyundrive-webdav`（Rust 工具链，已在 2.17 恢复）、`luci-app-qbittorrent`（Qt6/rblibtorrent/boost）、`luci-app-samba4`/`autosamba`（samba4/python3/avahi/krb5）、`luci-app-openclash`（ruby）、`luci-app-passwall2` 及其全部选项、`luci-app-minidlna`/`minidlna`（ffmpeg 音频解码链）、`luci-app-passwall_INCLUDE_Haproxy`（haproxy）、passwall/ssr-plus 的全部 Rust 核心选项（Shadowsocks Rust、DNS2SOCKS-Rust、TUIC、Shadow TLS，已在 2.17 恢复）、`vim-fuller`、`zsh`、`usbmuxd`、`libimobiledevice-utils`、`libusbmuxd-utils`；
+  - 移除重型依赖链：`luci-app-aliyundrive-webdav`/`aliyundrive-webdav`（Rust 工具链，已在 2.17 恢复）、`luci-app-qbittorrent`（Qt6/rblibtorrent/boost）、`luci-app-samba4`/`autosamba`（samba4/python3/avahi/krb5）、`luci-app-openclash`（ruby）、`luci-app-passwall2` 及其全部选项、`luci-app-minidlna`/`minidlna`（ffmpeg 音频解码链）、`luci-app-passwall_INCLUDE_Haproxy`（haproxy）、passwall/ssr-plus 的全部 Rust 核心选项（Shadowsocks Rust、DNS2SOCKS-Rust、TUIC、Shadow TLS，其中 Shadowsocks Rust/Shadow TLS 已在 2.17 恢复；TUIC/DNS2SOCKS-Rust 因当前 helloworld `dev` 分支已移除对应选项而不再启用）、`vim-fuller`、`zsh`、`usbmuxd`、`libimobiledevice-utils`、`libusbmuxd-utils`；
   - 同时移除原机不存在的额外 LuCI 插件（`luci-app-commands`、`luci-app-eqos`、`luci-app-hd-idle`、`luci-app-onliner`、`luci-app-ramfree`、`luci-app-sqm`、`luci-app-wrtbwmon`），保留 `passwall`/`ssr-plus`、Docker、ksmbd、transmission、aliyundrive-fuse 等能力；
-  - 配置由 **474 行 / 383 包 / 79 个 LuCI 应用** 缩减为 **444 行 / 345 包 / 66 个 LuCI 应用**（2.16 新增显式关闭项后为 458 行；2.17 恢复 Rust 相关项后当前为 **464 行 / 354 个 `CONFIG_PACKAGE_*=y` / 67 个 LuCI 应用**），并清除了 Python3、Qt6、Ruby、Samba4、FFmpeg 音频、Vim 等重型编译链；Rust 编译链已在 2.17 恢复并改用 Host LLVM 加速。
+  - 配置由 **474 行 / 383 包 / 79 个 LuCI 应用** 缩减为 **444 行 / 345 包 / 66 个 LuCI 应用**（2.16 新增显式关闭项后为 458 行；2.17 恢复 Rust 相关项后为 464 行；2.18 按 helloworld `dev` 分支选项对齐后当前为 **457 行 / 345 个 `CONFIG_PACKAGE_*=y` / 67 个 LuCI 应用**），并清除了 Python3、Qt6、Ruby、Samba4、FFmpeg 音频、Vim 等重型编译链；Rust 编译链已在 2.17 恢复并改用 Host LLVM 加速。
 
 - **Action 流程修复与加速**
   - `runs-on` 仍为 ubuntu-22.04，先删除 `/usr/local/lib/android`、`/usr/share/dotnet`、`/opt/ghc`、`/usr/local/.ghcup` 释放磁盘；
@@ -535,25 +535,41 @@ CONFIG_VERSION_REPO="https://mirrors.tuna.tsinghua.edu.cn/openwrt/releases/%V"
 按“方案一”调整：保留 Rust 功能与 Rust 主机工具链，不再靠删除 Rust 包省时间；改为复用宿主 LLVM 并缓存主机工具链产物，同时把同类加速推广到工具链、主机包和 Go 软件包。
 
 - **配置调整**
-  - 恢复 `luci-app-aliyundrive-webdav`/`aliyundrive-webdav`、passwall 的 `Shadowsocks_Rust_Client/Server`、`Shadow_TLS`，以及 ssr-plus 的 `Shadowsocks_Rust_Client/Server`、`Shadow_TLS`、`TUIC_Client`、`DNS2SOCKS_RUST`；
+  - 恢复 `luci-app-aliyundrive-webdav`/`aliyundrive-webdav`、passwall 的 `Shadowsocks_Rust_Client/Server`、`Shadow_TLS`，以及 ssr-plus 的 `Shadowsocks_Rust_Client/Server`、`Shadow_TLS`（`TUIC_Client`、`DNS2SOCKS_RUST` 在后续 2.18 中因 helloworld `dev` 分支移除对应选项而删除）；
   - 显式启用 `CONFIG_RUST_USE_HOST_LLVM=y`、`CONFIG_RUST_DOWNLOAD_CI_LLVM=y`；
   - 继续用显式 `is not set` 关闭非 Rust 的 `Haproxy`、`SmartDNS`、`Mihomo`；
   - ssr-plus 的 Shadowsocks 客户端是 Kconfig `choice`（Libev 与 Rust 二选一），移除冲突的 `INCLUDE_Shadowsocks_Libev_Client=y` 并保留 Rust 客户端，消除 `changes choice state` 警告；Libev 客户端仍可在 passwall 中使用；
-  - 当前配置为 464 行 / 354 个 `CONFIG_PACKAGE_*=y` / 67 个 LuCI 应用。
+  - 当前配置为 457 行 / 345 个 `CONFIG_PACKAGE_*=y` / 67 个 LuCI 应用（2.18 对齐 `dev` 分支后的数字）。
 
 - **Workflow 加速改动**
   - **预装 Host LLVM 21**：在 Free disk space 后通过 apt.llvm.org 安装 `llvm-21-dev`（依赖包含 `llvm-21-tools`/FileCheck、头文件及静态/共享库），步骤带 `continue-on-error`；Rust 1.100.1 的 `select-llvm.sh` 会执行版本、头文件、目标后端、组件和真实链接运行探测，成功日志为 `rust/select-llvm: using host shared LLVM ...` 或 `using host static LLVM ...`，不再从源码编译 LLVM。若探测失败，`CONFIG_RUST_DOWNLOAD_CI_LLVM=y` 会先尝试下载 Rust 预编译 CI LLVM，最后才回退源码编译。
   - **Rust 主机工具链缓存**：新增 `openwrt-rust-<os>-x86_64-<toolchain_hash>-<rust_hash>-llvm21`，缓存 `staging_dir/target-x86_64_musl/host`（Rust 实际安装前缀）、`staging_dir/hostpkg/stamp/.rust_installed`、`.rust-stamps`（Rust 构建标记）、`dl/rustc*` 与 `dl/cargo`；`Clean build directory` 删除 `build_dir` 前先保存 `.prepared*`/`.configured*`/`.built`，恢复后按时间顺序 touch 并更新 `.rust_installed`，使下一次 `make` 可直接跳过 Rust 主机编译与安装。Rust 缓存键包含整个 `feeds/packages/lang/rust` 内容、`CONFIG_RUST_*` 配置、工具链哈希与 LLVM 21 标识；命中缓存时不再重复上传。
   - **Go 编译缓存**：新增 `openwrt-gocache-<os>-x86_64-<run_id>-<run_attempt>` 缓存 `openwrt/.gocache`；编译前向 `.config` 写入绝对路径 `CONFIG_GOLANG_BUILD_CACHE_DIR="$(pwd)/.gocache"`，使 xray/sing-box/docker/frp/adguardhome 等 Go 包复用 `GOCACHE`。`GOMODCACHE` 位于 `dl/go-mod-cache`，已随下载缓存保存。
-  - **校验与统计**：`Validate GDQ configuration` 新增对 `CONFIG_RUST_USE_HOST_LLVM`、`CONFIG_RUST_DOWNLOAD_CI_LLVM`、`shadowsocks-rust-sslocal`、ShadowTLS、TUIC、DNS2SOCKS-Rust 及 passwall/ssr-plus Rust 选项的必选检查，并把重型选项回归检查改为只拦截非 Rust 的 `haproxy`/`smartdns`/`mihomo`；编译后输出 `ccache -s` 和 `.gocache` 大小。
+  - **校验与统计**：`Validate GDQ configuration` 新增对 `CONFIG_RUST_USE_HOST_LLVM`、`CONFIG_RUST_DOWNLOAD_CI_LLVM`、Shadowsocks-Rust、`shadow-tls`、aliyundrive-webdav 及 passwall/ssr-plus Rust 选项的必选检查，并拦截 `haproxy`/`smartdns`/`mihomo`/`Http_Proxy`/`GeoData` 等不需要的重型/默认选项；编译后输出 `ccache -s` 和 `.gocache` 大小。
 
 - **预期效果**：首次运行 Rust 主机包不再从源码编译 LLVM，耗时将明显低于上一次日志中 Rust 主机编译的漫长等待；后续命中 Rust 缓存时可跳过整个 Rust host-compile；Go 软件包二次编译可复用缓存；工具链与下载缓存沿用上一轮已保存结果。实际耗时以新日志为准，重点观察 `rust/select-llvm` 输出和 `Save Rust host toolchain cache` 是否成功。
+
+### 2.18 2027-01-02 第四次构建校验失败复盘（helloworld `dev` 分支选项变化）
+
+对 `/sdcard/logs_144154030332.zip`（提交 `f782221`）的分析结果：
+
+- **失败位置**：构建在 `Validate GDQ configuration` 阶段即退出，新增的 Rust 必选校验报错：
+  - `Required option CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Tuic_Client was dropped by make defconfig`
+  - `Required option CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_DNS2SOCKS_RUST was dropped by make defconfig`
+- **前置步骤正常**：Host LLVM 21 安装成功（`llvm-21-dev 21.1.8`，新增约 685MB），工具链/ccache/下载缓存均恢复成功，Rust 缓存为首次未命中，`Restore Rust build stamps` 正常跳过。
+- **根因**：LEDE 的 `feeds.conf.default` 克隆 `fw876/helloworld` 时使用仓库默认分支 **`dev`**，而之前本地验证快照对应的是旧的 `master` 分支（v190）；`dev` 分支当前 `luci-app-ssr-plus`（v198.10）已移除 `INCLUDE_Tuic_Client`、`INCLUDE_DNS2SOCKS_RUST` 及 `DNS2SOCKS`、`DNS2TCP`、`DNSProxy`、`Hysteria`、`IPT2Socks`、`Redsocks2`、`Trojan`、`V2ray` 等旧选项，导致 `.config` 中这些符号被 `make defconfig` 当作未知项静默丢弃，进而触发新增的必选检查。
+- **本次修复**
+  - `x86_64.config` 按 helloworld `dev` 分支的 ssr-plus 选项对齐：删除 9 个已不存在的旧选项（`DNS2SOCKS`、`DNS2SOCKS_RUST`、`DNS2TCP`、`DNSPROXY`、`Hysteria`、`IPT2Socks`、`Redsocks2`、`Trojan`、`Tuic_Client`）；保留 `Shadowsocks_Rust_Client/Server`、`Shadow_TLS` 等 Rust 功能，以及 passwall 中的 Shadowsocks-Rust/ShadowTLS 选项；
+  - `dev` 分支新增且默认在 x86_64 开启的 `INCLUDE_Mihomo`、`INCLUDE_Http_Proxy`、`INCLUDE_GeoData` 显式写入 `is not set`，避免额外拉入 Mihomo、3proxy、GeoIP/GeoSite 数据包；
+  - workflow 必选检查移除 `Tuic_Client`/`DNS2SOCKS_RUST`，改为校验 `shadowsocks-rust-sslocal`/`shadowsocks-rust-ssserver`/`shadow-tls`、aliyundrive-webdav、passwall/ssr-plus 的 Rust/ShadowTLS 选项；重型/不需要选项回归检查扩展覆盖 `Http_Proxy`/`GeoData`；
+  - 当前配置为 **457 行 / 345 个 `CONFIG_PACKAGE_*=y` / 67 个 LuCI 应用**。
+- **本地验证**：将本地测试树的 `luci-app-ssr-plus/Makefile` 替换为 helloworld `dev` 分支版本后重新执行 `make defconfig`，无任何 choice/递归依赖警告；ssr-plus 最终选中项与 `dev` 分支完全一致，Mihomo/Http_Proxy/GeoData 保持关闭，新增必选符号全部为 `=y`。
 
 ---
 
 ## 3. 完整编译配置
 
-完整文件为仓库根目录的 `x86_64.config`（共 464 行，354 个 `CONFIG_PACKAGE_*=y`），其全文见文末附录。核心配置如下：
+完整文件为仓库根目录的 `x86_64.config`（共 457 行，345 个 `CONFIG_PACKAGE_*=y`），其全文见文末附录。核心配置如下：
 
 ```text
 CONFIG_TARGET_x86=y
@@ -1222,16 +1238,9 @@ CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Xray=y
 CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Xray_Plugin=y
 CONFIG_PACKAGE_luci-app-ssr-plus_Nftables_Transparent_Proxy=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_ChinaDNS_NG=y
-CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_DNS2SOCKS=y
-CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_DNS2SOCKS_RUST=y
-CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_DNS2TCP=y
-CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_DNSPROXY=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_MosDNS=y
-CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Hysteria=y
-CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_IPT2Socks=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Kcptun=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_NaiveProxy=y
-CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Redsocks2=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Shadowsocks_Rust_Client=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Shadowsocks_Rust_Server=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Shadowsocks_Simple_Obfs=y
@@ -1239,16 +1248,16 @@ CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Shadowsocks_V2ray_Plugin=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_ShadowsocksR_Libev_Client=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_ShadowsocksR_Libev_Server=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Shadow_TLS=y
-CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Trojan=y
-CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Tuic_Client=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Xray=y
 CONFIG_PACKAGE_luci-app-turboacc_INCLUDE_OFFLOADING=y
 CONFIG_PACKAGE_luci-app-turboacc_INCLUDE_BBR_CCA=y
 
-# Keep non-Rust heavy upstream default-y options disabled.
-# Rust (Shadowsocks-rust, ShadowTLS, TUIC, DNS2SOCKS-Rust) stays enabled.
+# Keep non-Rust heavy / unneeded upstream default-y options disabled.
+# Rust (Shadowsocks-rust, ShadowTLS) stays enabled via passwall/ssr-plus.
 # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Haproxy is not set
 # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_SmartDNS is not set
+# CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Http_Proxy is not set
+# CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_GeoData is not set
 # CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Mihomo is not set
 
 # Rust host toolchain acceleration: reuse compatible host LLVM 21,
