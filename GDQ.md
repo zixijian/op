@@ -611,6 +611,34 @@ CONFIG_VERSION_REPO="https://mirrors.tuna.tsinghua.edu.cn/openwrt/releases/%V"
   - 当前配置为 **492 行 / 371 个 `CONFIG_PACKAGE_*=y` / 81 个 LuCI 应用**；
   - 这些插件会显著增加编译时间与磁盘占用（ruby、Qt6/rblibtorrent/boost、samba4/avahi/python3、nginx+php8、ffmpeg/minidlna、shairport-sync 等），工具链缓存命中后仍可能比精简配置多出较多编译时间。
 
+### 2.21 2027-01-02 第六次构建失败复盘（OAF 第二个 6.18 API）与耗时分析
+
+对 `/sdcard/logs_144204459576.zip`（提交 `c763213`）的分析结果：
+
+- **前置步骤全部正常**：`Validate GDQ configuration` 通过（新恢复的 aria2、qBittorrent、OpenClash、Samba4、FileBrowser、KodExplorer、miniDLNA、AirPlay2、n2n、SoftEtherVPN、Onliner、HD Idle、RAM Free、Verysync 等全部通过校验）；Host LLVM 21 安装成功；下载缓存命中（新包源码在 Download package 阶段补齐，共 15.2 分钟）。
+- **本次编译失败原因**：编译在约 2 小时 7 分后因 `package/feeds/packages/open-app-filter` 失败退出；首个非 verbose 构建隐藏了编译错误，随后的全量 `V=s` 重试又因 GitHub 日志管道写入 EAGAIN（`printf: write error: Resource temporarily unavailable`）提前失败，未输出真实错误。
+  - 结合源码与 Linux 6.18 定时器头文件确认：在修掉第一次的 `del_timer_sync` 后，`af_client.c:577` 仍调用已被移除的 `from_timer(client, t, client_timer)`；Linux 6.16+ 已将其改名为 `timer_container_of()`（`af_client.c:626` 的 `del_timer_sync` 也在同一修复范围内）。
+- **本次修复**
+  - `diy-part2.sh` 的 OpenAppFilter 补丁同时替换 `del_timer_sync` → `timer_delete_sync` 和 `from_timer(` → `timer_container_of(`，并继续追加 `-Wno-missing-prototypes -Wno-unused-variable -Wno-unused-function`；
+  - workflow 编译失败回退逻辑重写：不再全量 `make -j8 V=s` 重跑（既慢又容易触发日志管道写错误），而是从首次构建日志提取 `ERROR: <package> failed to build`，只对失败包执行 `make -j1 V=s <package>/compile`，重定向到临时文件后只打印错误上下文（240 行内），便于下一次快速定位真实编译错误。
+
+#### 为什么 4 核 CPU 还是编译了很久
+
+本次 `Compile the firmware` 总耗时约 **2 小时 15 分**（13:52:31→16:08:00），各阶段大致为：
+
+| 阶段 | 耗时 | 原因 |
+| --- | --- | --- |
+| tools/compile | 约 10 分钟 | 工具链缓存键因新增构建标记改为新 key，本次必然冷启动 |
+| toolchain/compile | 约 11 分钟 | 同上，binutils/GCC/musl 从头编译 |
+| target/linux/compile | 约 8 分钟 | 已关闭 DEBUG_INFO/BTF 后的正常内核编译 |
+| package/compile（首次并行） | 约 97 分钟 | 首次编译 Rust 主机工具链（本次完成后 Rust 缓存已保存 695MB）；同轮新增/恢复很多重型 C++/C 包：Qt6/qt6base/qt6tools、rblibtorrent、boost、qBittorrent、Samba4（含 AD DC/python3/avahi/krb5）、ruby/OpenClash、ffmpeg/minidlna、nginx+php8/KodExplorer、shairport-sync 等；4 vCPU 上 `make -j8` 属于 2 倍超订阅，且 GitHub 托管 runner 的 vCPU 为共享限速实例 |
+| 失败后等待并行任务结束 | 约 6.7 分钟 | GNU make 失败后需等已启动的并行子任务收尾 |
+| 全量 `V=s` 重试 | 约 1.8 分钟 | 重放全部目标并触发日志管道写错误，已废弃该回退方式 |
+
+另外，本轮前 19 分钟属于准备阶段，其中新包源码下载（Qt6/Samba4/ffmpeg 等）占 15.2 分钟，属于新缓存内容的冷启动成本。
+
+**下次运行会明显加快**：本轮已保存带 `.build-stamps` 的工具链缓存（约 205MB，命中后可跳过 tools/toolchain 约 21 分钟）、Rust 主机工具链缓存（约 695MB，跳过 Rust 首次编译）、ccache（约 1.15GB 压缩）、Go 缓存（约 1.3GB）和包含新包源码的下载缓存；剩余主要为重型包的 ccache 命中编译/链接与打包，不再重复前面的冷启动步骤。
+
 ---
 
 ## 3. 完整编译配置

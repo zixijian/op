@@ -120,11 +120,12 @@ if [ -f feeds/smallpkg/luci-app-ipsec-server/Makefile ]; then
 	sed -i 's#^\([[:space:]]*\)+(PACKAGE_strongswan-mod-kdf||PACKAGE_strongswan-mod-openssl||PACKAGE_strongswan-mod-wolfssl):strongswan-minimal#\1+strongswan-minimal#' feeds/smallpkg/luci-app-ipsec-server/Makefile
 fi
 
-# OpenAppFilter's out-of-tree kernel module still calls del_timer_sync(),
-# which was removed in Linux 6.15+ in favor of timer_delete_sync().
+# OpenAppFilter's out-of-tree kernel module uses timer APIs that were renamed
+# in recent kernels: del_timer_sync() -> timer_delete_sync() (Linux 6.15+)
+# and from_timer() -> timer_container_of() (Linux 6.16+).
 if [ -f feeds/packages/net/open-app-filter/Makefile ]; then
-	if ! grep -q 'timer_delete_sync' feeds/packages/net/open-app-filter/Makefile; then
-		sed -i '/^define Build\/Compile$/,/^endef$/ s#^\t+\$(KERNEL_MAKE)#\tsed -i s/del_timer_sync/timer_delete_sync/g $(PKG_BUILD_DIR)/oaf/src/*.c\n\techo ccflags-y += -Wno-missing-prototypes -Wno-unused-variable -Wno-unused-function >> $(PKG_BUILD_DIR)/oaf/src/Makefile\n\t+$(KERNEL_MAKE)#' feeds/packages/net/open-app-filter/Makefile
+	if ! grep -q 'timer_container_of' feeds/packages/net/open-app-filter/Makefile; then
+		sed -i '/^define Build\/Compile$/,/^endef$/ s#^\t+\$(KERNEL_MAKE)#\tsed -i "s/del_timer_sync/timer_delete_sync/g; s/from_timer(/timer_container_of(/g" $(PKG_BUILD_DIR)/oaf/src/*.c\n\techo ccflags-y += -Wno-missing-prototypes -Wno-unused-variable -Wno-unused-function >> $(PKG_BUILD_DIR)/oaf/src/Makefile\n\t+$(KERNEL_MAKE)#' feeds/packages/net/open-app-filter/Makefile
 	fi
 fi
 

@@ -452,9 +452,22 @@ jobs:
         mkdir -p .ccache .gocache
         jobs="$(( $(nproc) * 2 ))"
         echo "$(nproc) CPUs, ${jobs} compile jobs (make -j${jobs})"
-        if ! make -j"${jobs}" ; then
-          echo "::warning::Parallel build failed; retrying with ${jobs} jobs and verbose output"
-          make -j"${jobs}" V=s
+        build_log="$RUNNER_TEMP/openwrt-build.log"
+        if ! make -j"${jobs}" 2>&1 | tee "$build_log"; then
+          echo "::warning::Parallel build failed; collecting verbose diagnostics for the failed package(s)"
+          failed_pkgs="$(grep -oE 'ERROR: [^ ]+ failed to build' "$build_log" | awk '{print $2}' | sort -u || true)"
+          if [ -n "$failed_pkgs" ]; then
+            for pkg in $failed_pkgs; do
+              pkg_log="$RUNNER_TEMP/pkg-failure.log"
+              echo "::group::Verbose diagnostics for $pkg"
+              make -j1 V=s "$pkg/compile" > "$pkg_log" 2>&1 || true
+              grep -nE -B8 -A20 'error:|Error [0-9]|undefined reference|No such file|fatal error|failed to build' "$pkg_log" | tail -n 240 || tail -n 120 "$pkg_log"
+              echo "::endgroup::"
+            done
+          else
+            tail -n 120 "$build_log"
+          fi
+          exit 1
         fi
         staging_dir/host/bin/ccache -s || true
         du -sh .gocache 2>/dev/null || true
