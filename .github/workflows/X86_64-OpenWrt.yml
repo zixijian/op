@@ -127,13 +127,17 @@ jobs:
     - name: Compute toolchain cache key
       id: toolchain_key
       run: |
-        hash="$(sha256sum \
-          openwrt/include/kernel-6.18 \
-          openwrt/toolchain/gcc/Config.version \
-          openwrt/toolchain/gcc/common.mk \
-          openwrt/toolchain/binutils/Makefile \
-          openwrt/toolchain/musl/Makefile \
-          openwrt/target/linux/x86/Makefile 2>/dev/null | sha256sum | cut -c1-16)"
+        hash="$({
+          sha256sum \
+            openwrt/include/kernel-6.18 \
+            openwrt/toolchain/gcc/Config.version \
+            openwrt/toolchain/gcc/common.mk \
+            openwrt/toolchain/binutils/Makefile \
+            openwrt/toolchain/musl/Makefile \
+            openwrt/target/linux/x86/Makefile 2>/dev/null || true
+          find openwrt/tools openwrt/toolchain -type f -print0 | sort -z | xargs -0 sha256sum
+          echo 'toolchain-stamps-v1'
+        } | sha256sum | cut -c1-16)"
         [ -n "$hash" ] || hash="$(git -C openwrt rev-parse --short=16 HEAD)"
         echo "hash=$hash" >> "$GITHUB_OUTPUT"
 
@@ -168,7 +172,28 @@ jobs:
         path: |
           openwrt/staging_dir/host
           openwrt/staging_dir/toolchain-*
+          openwrt/.build-stamps
         key: openwrt-toolchain-${{ runner.os }}-x86_64-${{ steps.toolchain_key.outputs.hash }}
+
+    - name: Restore host and toolchain build stamps
+      run: |
+        if [ -d openwrt/.build-stamps/build_dir ]; then
+          mkdir -p openwrt/build_dir
+          cp -a openwrt/.build-stamps/build_dir/. openwrt/build_dir/
+          find openwrt/build_dir -type f -name '.prepared*' -exec touch {} +
+          sleep 1
+          find openwrt/build_dir -type f -name '.configured*' -exec touch {} +
+          sleep 1
+          find openwrt/build_dir -type f -name '.built' -exec touch {} +
+          sleep 1
+          for d in openwrt/staging_dir/host/stamp openwrt/staging_dir/toolchain-*/stamp; do
+            [ -d "$d" ] || continue
+            find "$d" -maxdepth 1 -type f ! -name '.toolchain_compile' ! -name '.tools_compile*' -exec touch {} +
+          done
+        elif ls -d openwrt/staging_dir/toolchain-* >/dev/null 2>&1; then
+          echo "::warning::Toolchain cache has no build stamps; dropping restored staging dirs to avoid rebuilding on top of a populated toolchain"
+          rm -rf openwrt/staging_dir/host openwrt/staging_dir/toolchain-*
+        fi
 
     - name: Load custom feeds
       run: |
@@ -314,6 +339,29 @@ jobs:
         CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Shadowsocks_Rust_Client
         CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Shadowsocks_Rust_Server
         CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Shadow_TLS
+        CONFIG_PACKAGE_luci-app-airplay2
+        CONFIG_PACKAGE_luci-app-aria2
+        CONFIG_PACKAGE_luci-app-filebrowser-go
+        CONFIG_PACKAGE_filebrowser
+        CONFIG_PACKAGE_luci-app-hd-idle
+        CONFIG_PACKAGE_luci-app-kodexplorer
+        CONFIG_PACKAGE_luci-app-minidlna
+        CONFIG_PACKAGE_luci-app-n2n
+        CONFIG_PACKAGE_luci-app-onliner
+        CONFIG_PACKAGE_luci-app-openclash
+        CONFIG_PACKAGE_luci-app-qbittorrent
+        CONFIG_PACKAGE_luci-app-ramfree
+        CONFIG_PACKAGE_luci-app-samba4
+        CONFIG_PACKAGE_samba4-server
+        CONFIG_SAMBA4_SERVER_WSDD2
+        CONFIG_SAMBA4_SERVER_NETBIOS
+        CONFIG_SAMBA4_SERVER_AVAHI
+        CONFIG_SAMBA4_SERVER_QUOTAS
+        CONFIG_SAMBA4_SERVER_VFS
+        CONFIG_SAMBA4_SERVER_VFSX
+        CONFIG_SAMBA4_SERVER_AD_DC
+        CONFIG_PACKAGE_luci-app-softethervpn
+        CONFIG_PACKAGE_luci-app-verysync
         EOF
         if grep -qx 'CONFIG_GRUB_IMAGES=y' .config; then
           echo "::error::MBR GRUB_IMAGES must stay disabled; only the GPT/EFI image preserves GDQ partition 3 on sysupgrade"
@@ -428,6 +476,17 @@ jobs:
           mkdir -p "$stamps_dir"
           find "$d" -maxdepth 1 -type f \( -name '.prepared*' -o -name '.configured*' -o -name '.built' \) -exec cp -a {} "$stamps_dir/" \;
         done
+        rm -rf openwrt/.build-stamps
+        mkdir -p openwrt/.build-stamps/build_dir
+        if [ -d openwrt/build_dir ]; then
+          (
+            cd openwrt/build_dir
+            for d in host toolchain-*; do
+              [ -d "$d" ] || continue
+              find "$d" -maxdepth 4 -type f \( -name '.prepared*' -o -name '.configured*' -o -name '.built' \) -exec cp -a --parents {} ../.build-stamps/build_dir/ \;
+            done
+          )
+        fi
         rm -rf openwrt/build_dir openwrt/tmp
         df -hT
 
@@ -435,7 +494,10 @@ jobs:
       id: toolchain_ready
       if: always()
       run: |
-        if [ -x openwrt/staging_dir/host/bin/ccache ] && ls openwrt/staging_dir/toolchain-*/bin/x86_64-openwrt-linux-musl-gcc >/dev/null 2>&1; then
+        if [ -x openwrt/staging_dir/host/bin/ccache ] &&
+           ls openwrt/staging_dir/toolchain-*/bin/x86_64-openwrt-linux-musl-gcc >/dev/null 2>&1 &&
+           [ -d openwrt/.build-stamps/build_dir ] &&
+           find openwrt/.build-stamps/build_dir -type f -name '.built' -print -quit 2>/dev/null | grep -q .; then
           echo "ready=true" >> "$GITHUB_OUTPUT"
         else
           echo "ready=false" >> "$GITHUB_OUTPUT"
@@ -449,6 +511,7 @@ jobs:
         path: |
           openwrt/staging_dir/host
           openwrt/staging_dir/toolchain-*
+          openwrt/.build-stamps
         key: openwrt-toolchain-${{ runner.os }}-x86_64-${{ steps.toolchain_key.outputs.hash }}
 
     - name: Check Rust cache readiness

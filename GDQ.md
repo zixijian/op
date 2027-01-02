@@ -21,7 +21,7 @@
 | IPv6 | `ipv6helper`、`luci-proto-ipv6`、`odhcp6c`、`odhcpd-ipv6only`、`6in4`、`ip6tables*` 及 sysctl 转发默认值 |
 | Docker | 启用 `dockerd`、`docker`、`docker-compose`、`luci-app-dockerman`，数据目录 `/opt/docker/`，默认开机启用 |
 | 散热控制 | 无风扇被动散热：默认关闭 turbo 并限制在 2.0 GHz，75°C 降到 1.6 GHz、85°C 降到 1.2 GHz，降至 60°C 以下恢复 2.0 GHz |
-| 插件 | 路由器 68 个 `luci-app-*` 中 61 个同名保留，其余用等价/精简替代；最终配置选中 67 个 LuCI 应用、5 个主题、345 个 `=y` 软件包 |
+| 插件 | 路由器 68 个 `luci-app-*` 中 61 个同名保留，其余用等价/精简替代；2027-01-02 按用户要求恢复一批常用插件后，最终配置选中 81 个 LuCI 应用、5 个主题、371 个 `=y` 软件包 |
 | 云编译 | `.github/workflows/X86_64-OpenWrt.yml`，增加 `make defconfig` 后的关键项强校验 |
 
 ---
@@ -130,7 +130,7 @@
 | `files/usr/libexec/gdq-thermal` | 温控守护脚本：关闭 turbo、设置 CPU 上限并按温度自动降频/恢复 |
 | `files/etc/init.d/gdq-thermal` | procd 服务入口，开机启动温控守护 |
 | `files/etc/uci-defaults/97-gdq-thermal` | 首次启动/升级后启用温控服务，并把温控配置加入 sysupgrade 保留列表 |
-| `.github/workflows/X86_64-OpenWrt.yml` | 校验 APK/firewall4/ccache/内核 debug 关闭/关键插件/Rust 选项；预装 Host LLVM 21；修复下载/ccache/工具链/Rust/Go 缓存键；清理磁盘与 `build_dir` 并保留 Rust 构建标记；`make -j$(nproc*2)` 并发构建并保留 verbose 重试；记录 LEDE/feed/独立插件仓库 commit 到 `/etc/gdq-feed-revisions` |
+| `.github/workflows/X86_64-OpenWrt.yml` | 校验 APK/firewall4/ccache/内核 debug 关闭/关键插件/Rust 选项；预装 Host LLVM 21；修复下载/ccache/工具链/Rust/Go 缓存键；清理磁盘与 `build_dir` 前保存 Rust 与 tools/toolchain 构建标记；`make -j$(nproc*2)` 并发构建并保留 verbose 重试；记录 LEDE/feed/独立插件仓库 commit 到 `/etc/gdq-feed-revisions` |
 
 ### 2.1 软件源顺序与去重策略
 
@@ -260,7 +260,7 @@ CONFIG_PACKAGE_firewall4=y
 
 ### 2.7 插件覆盖与替代关系
 
-路由器 68 个 LuCI 应用中，除以下旧名称和 4 个重型替代项外，其余保留同名或等价能力；最终配置共 67 个 LuCI 应用（含仓库原有额外插件）：
+路由器 68 个 LuCI 应用中，除以下旧名称外，其余保留同名或等价能力；其中 qBittorrent、Samba4、OpenClash 已在 2.20 按要求恢复。最终配置共 81 个 LuCI 应用（含仓库原有额外插件和恢复项）：
 
 | 原 GDQ 插件 | 适配后的包 | 说明 |
 | --- | --- | --- |
@@ -272,9 +272,9 @@ CONFIG_PACKAGE_firewall4=y
 | `luci-app-ipsec-vpnd` | `luci-app-ipsec-server` | 采用 GDQ 原机的 IPSec Server 方案，避免双份 IPSec 包冲突 |
 | `luci-app-docker` + `luci-i18n-docker-zh-cn` | `luci-app-dockerman` | Docker 引擎与 LuCI 管理页分离，采用现代 dockerman |
 | 旧主题 atmaterial / infinityfreedom / netgear / opentomcat | `luci-theme-atmaterial_new` / `edge` / `ifit` / `design` / `argon` | 保留当前源中仍维护的主题 |
-| `luci-app-qbittorrent_static/dynamic` / `luci-app-qbittorrent` | `luci-app-transmission` + `transmission` | 移除 qBittorrent/Qt6/rblibtorrent/boost 重型链，保留原机已有的 Transmission 作为 BT 客户端 |
-| `luci-app-samba4` | `luci-app-ksmbd` + `ksmbd-server` | 移除 samba4/python3/avahi/krb5 重型链，原机已有 ksmbd-server，统一用 ksmbd 提供 SMB |
-| `luci-app-openclash` | `luci-app-passwall` + `luci-app-ssr-plus` | 移除 openclash 与 ruby 编译链，代理能力由 passwall/ssr-plus 覆盖 |
+| `luci-app-qbittorrent_static/dynamic` / `luci-app-qbittorrent` | `luci-app-qbittorrent` + `qbittorrent` + `luci-app-transmission` + `transmission` | 2.20 起恢复 qBittorrent（Qt6/rblibtorrent/boost）；Transmission 仍然保留 |
+| `luci-app-samba4` | `luci-app-samba4` + `samba4-server` + `luci-app-ksmbd` + `ksmbd-server` | 2.20 起恢复 Samba4 及 VFS/VFSX/Quotas/Avahi/AD DC 等高级能力；原 ksmbd 也保留 |
+| `luci-app-openclash` | `luci-app-openclash` + `luci-app-passwall` + `luci-app-ssr-plus` | 2.20 起恢复 OpenClash（ruby 编译链）；passwall/ssr-plus 仍然保留 |
 | `luci-app-aliyundrive-webdav` | `luci-app-aliyundrive-webdav` + `luci-app-aliyundrive-fuse` | 2.17 起保留 Rust 实现的 webdav 页面，同时保留 Go 实现的 aliyundrive-fuse 作为轻量替代 |
 | `kmod-shortcut-fe` / `kmod-shortcut-fe-cm` | 移除，改用 TurboACC Flow Offload + BBR | 6.18 内核与当前插件源已无 shortcut-fe 包 |
 | `wget` | `wget-ssl` | 当前 packages feed 只提供 `wget-ssl` / `wget-nossl`；AdGuardHome 依赖 `wget-ssl` |
@@ -292,6 +292,7 @@ CONFIG_PACKAGE_firewall4=y
 - QoS：`luci-app-eqosplus`
 - IPSec：`luci-app-ipsec-server`
 - 认证：`luci-app-mentohust` + `mentohust`
+- 2.20 恢复的常用插件：AirPlay2、Aria2、FileBrowser、HD Idle、KodExplorer、miniDLNA、n2n、Onliner、OpenClash、qBittorrent、RAM Free、Samba4、SoftEtherVPN、Verysync
 
 代理插件子选项已按当前 feed 的 Makefile 重写：
 
@@ -565,11 +566,56 @@ CONFIG_VERSION_REPO="https://mirrors.tuna.tsinghua.edu.cn/openwrt/releases/%V"
   - 当前配置为 **457 行 / 345 个 `CONFIG_PACKAGE_*=y` / 67 个 LuCI 应用**。
 - **本地验证**：将本地测试树的 `luci-app-ssr-plus/Makefile` 替换为 helloworld `dev` 分支版本后重新执行 `make defconfig`，无任何 choice/递归依赖警告；ssr-plus 最终选中项与 `dev` 分支完全一致，Mihomo/Http_Proxy/GeoData 保持关闭，新增必选符号全部为 `=y`。
 
+### 2.19 2027-01-02 第五次构建失败复盘（工具链缓存缺少构建标记）
+
+对 `/sdcard/logs_144165683418.zip`（提交 `f7d67d5`）的分析结果：
+
+- **前置步骤全部通过**：`Validate GDQ configuration` 输出 `GDQ configuration validation passed.`；Host LLVM 21（`llvm-21-dev 21.1.8`）安装成功；ccache（约 1GB 压缩）、下载缓存（约 2GB）和旧工具链缓存（约 196MB）均成功恢复；Rust/Go 缓存首次未命中，属预期。
+- **失败位置**：`Compile the firmware` 运行约 20 分钟后在工具链阶段失败：
+  - `ERROR: toolchain/binutils failed to build.`
+  - 具体为用主机 gcc 链接 binutils 时出现大量 `undefined reference to '__fprintf_chk'`、`__sprintf_chk`、`__memcpy_chk`、`fopen64` 等符号，`collect2: error: ld returned 1 exit status`。
+- **根因**：工具链缓存只保存了 `staging_dir/host` 与 `staging_dir/toolchain-*`，没有保存 `build_dir` 中的 `.prepared`/`.configured`/`.built` 构建标记。恢复缓存后：
+  - 顶层 `.tools_compile*`、`.toolchain_compile` 等缓存标记时间早于本次新克隆的 `tools`/`toolchain` 源码，`timestamp.pl` 判定需要重新进入 tools/toolchain 编译；
+  - 各子包的 `.built` 标记因 `build_dir` 被清理而不存在，于是 `make` 在已有完整目标工具链目录之上重新配置、编译 binutils；
+  - 此时已恢复的 `staging_dir/toolchain-x86_64_gcc-13.3.0_musl/lib` 中已包含目标 musl libc，而 binutils 主机链接命令带有 `-L.../toolchain.../lib`，`-lc` 误选到 musl libc 而非主机 glibc，导致 glibc 的 fortified 符号（`__*_chk`、`*64` 等）全部未定义。干净构建时 binutils 先于 musl 构建，`toolchain/lib` 尚无 musl libc，所以不会触发该问题。
+- **本次修复**
+  - 在 `Clean build directory` 删除 `build_dir` 前，把 `build_dir/host/` 和 `build_dir/toolchain-*/` 下所有 `.prepared*`/`.configured*`/`.built` 构建标记保存到 `openwrt/.build-stamps/build_dir/`，随工具链缓存一起保存和恢复；
+  - 新增 `Restore host and toolchain build stamps` 步骤：恢复后按 `.prepared*` → `.configured*` → `.built` → staging 安装标记的顺序 touch（不 touch 顶层 `.tools_compile*`/`.toolchain_compile`，让顶层仍能检测源码变化并仅重编有变化的子包），使未变化的 tools/toolchain 子包直接跳过编译与安装；若命中不带 `.build-stamps` 的旧缓存，则主动删除已恢复的 staging 目录以回退干净重建，避免再次在已填充的目标 sysroot 上重编 binutils；
+  - 工具链缓存键新增 `openwrt/tools`、`openwrt/toolchain` 整树内容哈希与 `toolchain-stamps-v1` 版本盐，任何工具链源码/补丁变化都会使旧缓存失效并从干净状态重建；缓存保存就绪检查新增 `.build-stamps` 必须存在；
+  - 由于缓存键变化，下一次运行会先完整重建一次 tools 与 toolchain（约 37 分钟）并保存带构建标记的新缓存；之后运行命中新缓存时可跳过 tools/toolchain 重编，继续执行 Rust（Host LLVM）与内核/软件包构建。
+- **本地验证**：workflow YAML 与 28 个 shell `run` 块语法检查通过；用模拟目录树验证构建标记保存/恢复路径及 mtime 顺序正确（`.prepared` < `.configured` < `.built` < staging 安装标记，顶层标记保持旧时间以触发必要的变更检测）。
+
+### 2.20 2027-01-02 按要求恢复常用下载、媒体、文件服务与网络插件
+
+按用户要求把下列插件重新加入默认 GDQ 配置，并核对当前 feed（`packages`、`luci`、`smallpkg`）的实际包名与依赖：
+
+- **下载/媒体**：
+  - `luci-app-aria2` + `aria2`（自动带 `ariang`，默认 OpenSSL/WebSocket/BitTorrent 支持）；
+  - `luci-app-qbittorrent` + `qbittorrent`（Qt6/rblibtorrent/boost 链，继续保留 Transmission）；
+  - `luci-app-minidlna` + `minidlna`（DLNA/UPnP，libffmpeg 链）；
+  - `luci-app-airplay2`（`shairport-sync-openssl` + `alsa-utils`）；
+  - `luci-app-verysync` + `verysync`（x86_64 预编译版本）。
+- **文件/共享/网页**：
+  - `filebrowser` + `luci-app-filebrowser-go`（当前 `luci-app-filebrowser` 与 `luci-app-filebrowser-go` 安装相同的 `menu.d`/`acl.d` 路径会冲突，选后者作为 FileBrowser 服务管理页）；
+  - `luci-app-samba4` + `samba4-server` + `samba4-client` + `samba4-admin` + `samba4-utils`，并勾选 Samba4 高级能力：`CONFIG_SAMBA4_SERVER_WSDD2=y`、`CONFIG_SAMBA4_SERVER_NETBIOS=y`、`CONFIG_SAMBA4_SERVER_AVAHI=y`、`CONFIG_SAMBA4_SERVER_QUOTAS=y`、`CONFIG_SAMBA4_SERVER_VFS=y`、`CONFIG_SAMBA4_SERVER_VFSX=y`、`CONFIG_SAMBA4_SERVER_AD_DC=y`（ksmbd 继续保留）；
+  - `luci-app-kodexplorer` + `luci-app-kodexplorer_depends=y`（select `nginx-ssl` 与 php8 系列模块；`diy-part2.sh` 的 nginx APK 依赖修补仍生效）。
+- **网络/系统工具**：
+  - `luci-app-n2n` + `n2n`；
+  - `luci-app-softethervpn`（自动带 `softethervpn5-*` 系列包）；
+  - `luci-app-openclash`（ruby/ruby-yaml 链，按 firewall4 自动选择 nftables 依赖；未启用 mihomo 包，避免触发重型选项回归检查）；
+  - `luci-app-onliner`（自动带 `luci-app-wrtbwmon`/`wrtbwmon`）；
+  - `luci-app-hd-idle` + `hd-idle`；
+  - `luci-app-ramfree`。
+- **校验与文档**：
+  - workflow `Validate GDQ configuration` 必选列表新增上述 14 个 LuCI 应用及 `filebrowser`、`samba4-server` 和全部 `SAMBA4_SERVER_*` 高级选项，防止后续 `make defconfig` 静默丢失；
+  - 当前配置为 **492 行 / 371 个 `CONFIG_PACKAGE_*=y` / 81 个 LuCI 应用**；
+  - 这些插件会显著增加编译时间与磁盘占用（ruby、Qt6/rblibtorrent/boost、samba4/avahi/python3、nginx+php8、ffmpeg/minidlna、shairport-sync 等），工具链缓存命中后仍可能比精简配置多出较多编译时间。
+
 ---
 
 ## 3. 完整编译配置
 
-完整文件为仓库根目录的 `x86_64.config`（共 457 行，345 个 `CONFIG_PACKAGE_*=y`），其全文见文末附录。核心配置如下：
+完整文件为仓库根目录的 `x86_64.config`（共 492 行，371 个 `CONFIG_PACKAGE_*=y`），其全文见文末附录。核心配置如下：
 
 ```text
 CONFIG_TARGET_x86=y
@@ -606,7 +652,7 @@ CONFIG_PACKAGE_luci-app-dockerman=y
 
 1. Target / Image：x86_64 Generic，GPT/EFI，16 MiB kernel + 1024 MiB rootfs。
 2. 文件系统 / USB / 无线 / 固件驱动：保留原配置的大部分驱动和固件选择，覆盖常见 USB 网卡、Wi-Fi、NFS/CIFS/exFAT/ntfs3 等。
-3. 应用与主题：67 个 LuCI 应用，5 个主题。
+3. 应用与主题：81 个 LuCI 应用，5 个主题。
 4. 3G/4G、SDCard、KVM、OpenSSL、常用工具、Shortcut/TurboACC、IPv6。
 5. 本次新增的 Docker、IPv6 显式包、代理子选项和 GDQ 插件。
 
@@ -749,7 +795,7 @@ sysupgrade -r /tmp/gdq-backup-YYYYMMDD-HHMM.tar.gz
 3. **包管理器跟随 LEDE 默认 APK**：不写入 `CONFIG_USE_APK` 覆盖值，构建结果使用 APK + `apk-openssl`。从原 GDQ 覆盖升级时，旧 opkg 数据库和旧 ipk 文件不会变成 APK 已安装记录；升级后用 `apk` 命令，必要时手工清理旧 `/etc/opkg` 配置。
 4. **testing 内核**：`CONFIG_TESTING_KERNEL` 未启用，因此不使用 7.3.11；若开启 testing，需重点验证 OAF、TurboACC、无线驱动、Docker 内核模块以及所有 kmod 包。
 5. **第三方源的时效性**：`small`、`kenzo`、`smallpkg`、`sirpdboy` 的包和选项会变化；workflow 的强校验能发现关键项丢失，但无法替代完整的编译/上机测试。
-6. **插件重命名/移除**：`luci-app-accesscontrol`、`vssr`、`v2ray-server`、`webadmin` 在当前上游已不存在；另外为压缩编译时间和磁盘占用，主动移除了 `luci-app-samba4`、`luci-app-qbittorrent`、`luci-app-openclash`、`luci-app-aliyundrive-webdav` 及其重型依赖链，分别由 ksmbd、transmission、passwall/ssr-plus、aliyundrive-fuse 覆盖。
+6. **插件重命名/移除**：`luci-app-accesscontrol`、`vssr`、`v2ray-server`、`webadmin` 在当前上游已不存在；`luci-app-samba4`、`luci-app-qbittorrent`、`luci-app-openclash`、`luci-app-aliyundrive-webdav` 曾在精简阶段被移除，已在 2.17/2.20 按要求恢复；ksmbd、transmission、passwall/ssr-plus、aliyundrive-fuse 仍同时保留。
 7. **Docker 首次使用**：路由器当前没有 Docker 数据；升级后拉取镜像、创建容器需要 WAN 正常。建议先确认 `/opt/docker` 落在 overlay 再拉镜像。
 8. **安全**：全新刷入的默认 root 密码为 `root`，首次登录后请立即设置强密码并限制 WAN 管理访问；覆盖升级不会重置已有密码，但升级前应先确认原机已设置强密码。不要将路由器宽带账号密码、Wi-Fi 密码或 SSH 私钥提交到仓库。
 9. **IPv6 运行状态**：2026-12-31 复核时原机已获得全局 IPv6；升级后请以 `ifstatus wan6`、`ip -6 addr`、`ip -6 route` 及 LAN 客户端获取地址/前缀情况为准。
@@ -1065,6 +1111,41 @@ CONFIG_PACKAGE_luci-app-vsftpd=y
 CONFIG_PACKAGE_luci-app-wol=y
 CONFIG_PACKAGE_luci-app-xlnetacc=y
 CONFIG_PACKAGE_luci-app-zerotier=y
+
+# Restored GDQ extras (requested 2027-01-02)
+CONFIG_PACKAGE_luci-app-airplay2=y
+CONFIG_PACKAGE_luci-app-aria2=y
+CONFIG_PACKAGE_aria2=y
+CONFIG_PACKAGE_luci-app-filebrowser-go=y
+CONFIG_PACKAGE_filebrowser=y
+CONFIG_PACKAGE_luci-app-hd-idle=y
+CONFIG_PACKAGE_hd-idle=y
+CONFIG_PACKAGE_luci-app-kodexplorer=y
+CONFIG_PACKAGE_luci-app-kodexplorer_depends=y
+CONFIG_PACKAGE_luci-app-minidlna=y
+CONFIG_PACKAGE_minidlna=y
+CONFIG_PACKAGE_luci-app-n2n=y
+CONFIG_PACKAGE_n2n=y
+CONFIG_PACKAGE_luci-app-onliner=y
+CONFIG_PACKAGE_luci-app-openclash=y
+CONFIG_PACKAGE_luci-app-qbittorrent=y
+CONFIG_PACKAGE_qbittorrent=y
+CONFIG_PACKAGE_luci-app-ramfree=y
+CONFIG_PACKAGE_luci-app-samba4=y
+CONFIG_PACKAGE_samba4-server=y
+CONFIG_PACKAGE_samba4-client=y
+CONFIG_PACKAGE_samba4-admin=y
+CONFIG_PACKAGE_samba4-utils=y
+CONFIG_SAMBA4_SERVER_WSDD2=y
+CONFIG_SAMBA4_SERVER_NETBIOS=y
+CONFIG_SAMBA4_SERVER_AVAHI=y
+CONFIG_SAMBA4_SERVER_QUOTAS=y
+CONFIG_SAMBA4_SERVER_VFS=y
+CONFIG_SAMBA4_SERVER_VFSX=y
+CONFIG_SAMBA4_SERVER_AD_DC=y
+CONFIG_PACKAGE_luci-app-softethervpn=y
+CONFIG_PACKAGE_luci-app-verysync=y
+CONFIG_PACKAGE_verysync=y
 
 # Themes
 CONFIG_PACKAGE_luci-theme-argon=y
