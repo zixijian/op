@@ -109,6 +109,21 @@ jobs:
         sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
         df -hT
 
+    - name: Install host LLVM 21 for Rust
+      continue-on-error: true
+      run: |
+        set -euo pipefail
+        . /etc/os-release
+        suite="${VERSION_CODENAME:-jammy}"
+        curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key |
+          sudo gpg --dearmor --yes -o /usr/share/keyrings/llvm-snapshot.gpg
+        echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] https://apt.llvm.org/${suite}/ llvm-toolchain-${suite}-21 main" |
+          sudo tee /etc/apt/sources.list.d/llvm21.list >/dev/null
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends llvm-21-dev
+        /usr/lib/llvm-21/bin/llvm-config --version
+        test -f /usr/lib/llvm-21/include/llvm-c/Core.h
+
     - name: Compute toolchain cache key
       id: toolchain_key
       run: |
@@ -129,6 +144,14 @@ jobs:
         key: openwrt-ccache-${{ runner.os }}-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
         restore-keys: |
           openwrt-ccache-${{ runner.os }}-x86_64-
+
+    - name: Restore Go build cache
+      uses: actions/cache/restore@v6
+      with:
+        path: openwrt/.gocache
+        key: openwrt-gocache-${{ runner.os }}-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          openwrt-gocache-${{ runner.os }}-x86_64-
 
     - name: Restore download cache
       uses: actions/cache/restore@v6
@@ -178,6 +201,60 @@ jobs:
         mkdir -p ../files/etc
         cp ../feed-revisions.txt ../files/etc/gdq-feed-revisions
 
+    - name: Compute Rust cache key
+      id: rust_key
+      run: |
+        rust_dir="openwrt/feeds/packages/lang/rust"
+        if [ -d "$rust_dir" ]; then
+          hash="$({
+            find "$rust_dir" -type f -print0 | sort -z | xargs -0 sha256sum
+            grep -E '^(# )?CONFIG_RUST_' "$CONFIG_FILE" 2>/dev/null || true
+            echo 'host-llvm-21'
+          } | sha256sum | cut -c1-16)"
+        else
+          hash="missing"
+        fi
+        echo "hash=$hash" >> "$GITHUB_OUTPUT"
+
+    - name: Restore Rust host toolchain cache
+      id: rust_cache
+      continue-on-error: true
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          openwrt/staging_dir/target-x86_64_musl/host
+          openwrt/staging_dir/hostpkg/stamp/.rust_installed
+          openwrt/.rust-stamps
+          openwrt/dl/rustc
+          openwrt/dl/rustc-*.tar.xz
+          openwrt/dl/cargo
+        key: openwrt-rust-${{ runner.os }}-x86_64-${{ steps.toolchain_key.outputs.hash }}-${{ steps.rust_key.outputs.hash }}-llvm21
+
+    - name: Restore Rust build stamps
+      run: |
+        if [ -d openwrt/.rust-stamps ]; then
+          target_name="target-x86_64_musl"
+          for d in openwrt/staging_dir/target-*; do
+            [ -d "$d" ] && target_name="$(basename "$d")" && break
+          done
+          for s in openwrt/.rust-stamps/rustc-*; do
+            [ -d "$s" ] || continue
+            name="$(basename "$s")"
+            dest="openwrt/build_dir/${target_name}/host/${name}"
+            mkdir -p "$dest"
+            cp -a "$s"/. "$dest"/
+            for f in "$dest"/.prepared*; do
+              [ -e "$f" ] && touch "$f"
+            done
+            sleep 1
+            [ -e "$dest/.configured" ] && touch "$dest/.configured"
+            sleep 1
+            [ -e "$dest/.built" ] && touch "$dest/.built"
+            sleep 1
+          done
+          [ -e openwrt/staging_dir/hostpkg/stamp/.rust_installed ] && touch openwrt/staging_dir/hostpkg/stamp/.rust_installed
+        fi
+
     - name: Load custom configuration
       run: |
         [ -e files ] && mv files openwrt/files
@@ -225,6 +302,14 @@ jobs:
         CONFIG_PACKAGE_bash
         CONFIG_DEVEL
         CONFIG_CCACHE
+        CONFIG_RUST_USE_HOST_LLVM
+        CONFIG_RUST_DOWNLOAD_CI_LLVM
+        CONFIG_PACKAGE_shadowsocks-rust-sslocal
+        CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Client
+        CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Shadowsocks_Rust_Client
+        CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Shadow_TLS
+        CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Tuic_Client
+        CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_DNS2SOCKS_RUST
         EOF
         if grep -qx 'CONFIG_GRUB_IMAGES=y' .config; then
           echo "::error::MBR GRUB_IMAGES must stay disabled; only the GPT/EFI image preserves GDQ partition 3 on sysupgrade"
@@ -240,6 +325,10 @@ jobs:
         fi
         if grep -qx 'CONFIG_KERNEL_DEBUG_INFO=y' .config || grep -qx 'CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config; then
           echo "::error::Kernel debug info/BTF must stay disabled for x86 build speed and disk limits"
+          missing=1
+        fi
+        if grep -qE '^CONFIG_PACKAGE_(haproxy|smartdns|mihomo)=y|^CONFIG_PACKAGE_luci-app-(passwall|passwall2|ssr-plus)_INCLUDE_(Mihomo|Haproxy|SmartDNS)=y' .config; then
+          echo "::error::Non-Rust heavy proxy options (Haproxy/SmartDNS/Mihomo) got re-enabled; update x86_64.config explicit 'is not set' lines"
           missing=1
         fi
         grep -E '^CONFIG_(USE_APK|PACKAGE_firewall4|PACKAGE_apk-openssl)=' .config || true
@@ -296,19 +385,27 @@ jobs:
         grep -qx 'CONFIG_DEVEL=y' .config || echo 'CONFIG_DEVEL=y' >> .config
         sed -i '/^CONFIG_CCACHE=/d; /^# CONFIG_CCACHE is not set$/d' .config
         echo 'CONFIG_CCACHE=y' >> .config
+        go_cache_dir="$(pwd)/.gocache"
+        sed -i '/^CONFIG_GOLANG_BUILD_CACHE_DIR=/d' .config
+        echo "CONFIG_GOLANG_BUILD_CACHE_DIR=\"${go_cache_dir}\"" >> .config
         make defconfig
         grep -qx 'CONFIG_CCACHE=y' .config || { echo "::error::CONFIG_CCACHE was dropped by make defconfig"; exit 1; }
+        if ! grep -qF "CONFIG_GOLANG_BUILD_CACHE_DIR=\"${go_cache_dir}\"" .config; then
+          echo "::warning::CONFIG_GOLANG_BUILD_CACHE_DIR was dropped by make defconfig; Go build cache disabled"
+        fi
         if grep -qx 'CONFIG_KERNEL_DEBUG_INFO=y' .config; then
           echo "::error::CONFIG_KERNEL_DEBUG_INFO got re-enabled"
           exit 1
         fi
-        mkdir -p .ccache
+        mkdir -p .ccache .gocache
         jobs="$(( $(nproc) * 2 ))"
         echo "$(nproc) CPUs, ${jobs} compile jobs (make -j${jobs})"
         if ! make -j"${jobs}" ; then
           echo "::warning::Parallel build failed; retrying with ${jobs} jobs and verbose output"
           make -j"${jobs}" V=s
         fi
+        staging_dir/host/bin/ccache -s || true
+        du -sh .gocache 2>/dev/null || true
         target_dir="$(find bin/targets -mindepth 2 -maxdepth 2 -type d | head -n 1)"
         if [ -z "${target_dir:-}" ]; then
           echo "::error::Build completed without producing bin/targets/<platform>/<device>"
@@ -320,6 +417,13 @@ jobs:
     - name: Clean build directory
       if: always()
       run: |
+        rm -rf openwrt/.rust-stamps
+        for d in openwrt/build_dir/*/host/rustc-*; do
+          [ -d "$d" ] || continue
+          stamps_dir="openwrt/.rust-stamps/$(basename "$d")"
+          mkdir -p "$stamps_dir"
+          find "$d" -maxdepth 1 -type f \( -name '.prepared*' -o -name '.configured*' -o -name '.built' \) -exec cp -a {} "$stamps_dir/" \;
+        done
         rm -rf openwrt/build_dir openwrt/tmp
         df -hT
 
@@ -343,6 +447,32 @@ jobs:
           openwrt/staging_dir/toolchain-*
         key: openwrt-toolchain-${{ runner.os }}-x86_64-${{ steps.toolchain_key.outputs.hash }}
 
+    - name: Check Rust cache readiness
+      id: rust_ready
+      if: always()
+      run: |
+        if [ -d openwrt/staging_dir/target-x86_64_musl/host ] &&
+           [ -f openwrt/staging_dir/hostpkg/stamp/.rust_installed ] &&
+           find openwrt/.rust-stamps -type f -name '.built' -print -quit 2>/dev/null | grep -q .; then
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Save Rust host toolchain cache
+      if: always() && steps.rust_ready.outputs.ready == 'true' && steps.rust_cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      continue-on-error: true
+      with:
+        path: |
+          openwrt/staging_dir/target-x86_64_musl/host
+          openwrt/staging_dir/hostpkg/stamp/.rust_installed
+          openwrt/.rust-stamps
+          openwrt/dl/rustc
+          openwrt/dl/rustc-*.tar.xz
+          openwrt/dl/cargo
+        key: openwrt-rust-${{ runner.os }}-x86_64-${{ steps.toolchain_key.outputs.hash }}-${{ steps.rust_key.outputs.hash }}-llvm21
+
     - name: Save compiler cache
       if: always()
       uses: actions/cache/save@v6
@@ -350,6 +480,14 @@ jobs:
       with:
         path: openwrt/.ccache
         key: openwrt-ccache-${{ runner.os }}-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
+
+    - name: Save Go build cache
+      if: always()
+      uses: actions/cache/save@v6
+      continue-on-error: true
+      with:
+        path: openwrt/.gocache
+        key: openwrt-gocache-${{ runner.os }}-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
 
     - name: Check space usage
       if: (!cancelled())

@@ -120,6 +120,14 @@ if [ -f feeds/smallpkg/luci-app-ipsec-server/Makefile ]; then
 	sed -i 's#^\([[:space:]]*\)+(PACKAGE_strongswan-mod-kdf||PACKAGE_strongswan-mod-openssl||PACKAGE_strongswan-mod-wolfssl):strongswan-minimal#\1+strongswan-minimal#' feeds/smallpkg/luci-app-ipsec-server/Makefile
 fi
 
+# OpenAppFilter's out-of-tree kernel module still calls del_timer_sync(),
+# which was removed in Linux 6.15+ in favor of timer_delete_sync().
+if [ -f feeds/packages/net/open-app-filter/Makefile ]; then
+	if ! grep -q 'timer_delete_sync' feeds/packages/net/open-app-filter/Makefile; then
+		sed -i '/^define Build\/Compile$/,/^endef$/ s#^\t+\$(KERNEL_MAKE)#\tsed -i s/del_timer_sync/timer_delete_sync/g $(PKG_BUILD_DIR)/oaf/src/*.c\n\techo ccflags-y += -Wno-missing-prototypes -Wno-unused-variable -Wno-unused-function >> $(PKG_BUILD_DIR)/oaf/src/Makefile\n\t+$(KERNEL_MAKE)#' feeds/packages/net/open-app-filter/Makefile
+	fi
+fi
+
 # Show the kernel that upstream LEDE selected for this build.
 KERNEL_PATCHVER=$(sed -n 's/^KERNEL_PATCHVER:=//p' target/linux/x86/Makefile)
 KERNEL_TESTING_PATCHVER=$(sed -n 's/^KERNEL_TESTING_PATCHVER:=//p' target/linux/x86/Makefile)
