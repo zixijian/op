@@ -75,7 +75,7 @@ jobs:
 
     - name: Check whether upstream changed
       id: cache
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@v6
       with:
         path: .commitHash
         key: commitHash_${{ steps.upstream.outputs.revision }}
@@ -104,8 +104,26 @@ jobs:
         df -hT $PWD
         git clone --depth 1 $REPO_URL -b $REPO_BRANCH openwrt
 
+    - name: Free disk space
+      run: |
+        sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+        df -hT
+
+    - name: Compute toolchain cache key
+      id: toolchain_key
+      run: |
+        hash="$(sha256sum \
+          openwrt/include/kernel-6.18 \
+          openwrt/toolchain/gcc/Config.version \
+          openwrt/toolchain/gcc/common.mk \
+          openwrt/toolchain/binutils/Makefile \
+          openwrt/toolchain/musl/Makefile \
+          openwrt/target/linux/x86/Makefile 2>/dev/null | sha256sum | cut -c1-16)"
+        [ -n "$hash" ] || hash="$(git -C openwrt rev-parse --short=16 HEAD)"
+        echo "hash=$hash" >> "$GITHUB_OUTPUT"
+
     - name: Restore compiler cache
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@v6
       with:
         path: openwrt/.ccache
         key: openwrt-ccache-${{ runner.os }}-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
@@ -113,13 +131,21 @@ jobs:
           openwrt-ccache-${{ runner.os }}-x86_64-
 
     - name: Restore download cache
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@v6
       with:
         path: openwrt/dl
         key: openwrt-dl-${{ runner.os }}-${{ hashFiles('x86_64.config') }}-${{ github.run_id }}-${{ github.run_attempt }}
         restore-keys: |
           openwrt-dl-${{ runner.os }}-${{ hashFiles('x86_64.config') }}-
           openwrt-dl-${{ runner.os }}-
+
+    - name: Restore toolchain cache
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          openwrt/staging_dir/host
+          openwrt/staging_dir/toolchain-*
+        key: openwrt-toolchain-${{ runner.os }}-x86_64-${{ steps.toolchain_key.outputs.hash }}
 
     - name: Load custom feeds
       run: |
@@ -159,7 +185,7 @@ jobs:
           echo "::error::Custom profile selected but .config is missing"
           exit 1
         fi
-        [ -e $CONFIG_FILE ] && mv $CONFIG_FILE openwrt/.config
+        [ -e $CONFIG_FILE ] && cp $CONFIG_FILE openwrt/.config
         chmod +x $DIY_P2_SH
         cd openwrt
         $GITHUB_WORKSPACE/$DIY_P2_SH
@@ -212,6 +238,10 @@ jobs:
           echo "::error::CONFIG_VERSION_REPO is not using the Tsinghua TUNA mirror"
           missing=1
         fi
+        if grep -qx 'CONFIG_KERNEL_DEBUG_INFO=y' .config || grep -qx 'CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config; then
+          echo "::error::Kernel debug info/BTF must stay disabled for x86 build speed and disk limits"
+          missing=1
+        fi
         grep -E '^CONFIG_(USE_APK|PACKAGE_firewall4|PACKAGE_apk-openssl)=' .config || true
         kernel="$(sed -n 's/^KERNEL_PATCHVER:=//p' target/linux/x86/Makefile)"
         testing="$(sed -n 's/^KERNEL_TESTING_PATCHVER:=//p' target/linux/x86/Makefile)"
@@ -228,43 +258,17 @@ jobs:
       id: package
       run: |
         cd openwrt
-        make -j24 download || make -j1 V=s download
+        make -j24 download || make -j4 V=s download
         find dl -size -1024c -exec ls -l {} \;
         find dl -size -1024c -exec rm -f {} \;
 
     - name: Save download cache
       if: always()
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@v6
       continue-on-error: true
       with:
         path: openwrt/dl
         key: openwrt-dl-${{ runner.os }}-${{ hashFiles('x86_64.config') }}-${{ github.run_id }}-${{ github.run_attempt }}
-
-    - name: Verify host m4
-      run: |
-        set -euo pipefail
-        cd openwrt
-        if ! staging_dir/host/bin/m4 --version >/dev/null 2>&1; then
-          echo "::warning::Host m4 is missing or unusable; rebuilding it"
-          make tools/m4/clean
-          make tools/m4/compile V=s
-        fi
-        staging_dir/host/bin/m4 --version
-
-    - name: Verify host Bison data
-      run: |
-        set -euo pipefail
-        cd openwrt
-        bison_data=staging_dir/host/share/bison/m4sugar/m4sugar.m4
-        if [ ! -s "$bison_data" ]; then
-          echo "::warning::Host Bison data is missing; rebuilding Bison"
-          make tools/bison/clean
-          make tools/bison/compile V=s
-        fi
-        if [ ! -s "$bison_data" ]; then
-          echo "::error::Host Bison data is still missing after rebuilding Bison"
-          exit 1
-        fi
 
     - name: Install CIPD client
       run: |
@@ -282,6 +286,10 @@ jobs:
     - name: Compile the firmware
       id: compile
       timeout-minutes: 295
+      env:
+        CCACHE_MAXSIZE: 3G
+        CCACHE_COMPRESS: "true"
+        CCACHE_COMPRESSLEVEL: "6"
       run: |
         set -euo pipefail
         cd openwrt
@@ -290,11 +298,16 @@ jobs:
         echo 'CONFIG_CCACHE=y' >> .config
         make defconfig
         grep -qx 'CONFIG_CCACHE=y' .config || { echo "::error::CONFIG_CCACHE was dropped by make defconfig"; exit 1; }
+        if grep -qx 'CONFIG_KERNEL_DEBUG_INFO=y' .config; then
+          echo "::error::CONFIG_KERNEL_DEBUG_INFO got re-enabled"
+          exit 1
+        fi
         mkdir -p .ccache
-        echo -e "$(nproc) thread compile (make -j24 -l$(($(nproc) + 2)))"
-        if ! make -j24 -l"$(($(nproc) + 2))" ; then
-          echo "::warning::Parallel build failed; retrying single-threaded"
-          make -j1 V=s
+        jobs="$(( $(nproc) * 2 ))"
+        echo "$(nproc) CPUs, ${jobs} compile jobs (make -j${jobs})"
+        if ! make -j"${jobs}" ; then
+          echo "::warning::Parallel build failed; retrying with ${jobs} jobs and verbose output"
+          make -j"${jobs}" V=s
         fi
         target_dir="$(find bin/targets -mindepth 2 -maxdepth 2 -type d | head -n 1)"
         if [ -z "${target_dir:-}" ]; then
@@ -304,9 +317,35 @@ jobs:
         grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME || true
         echo "status=success" >> $GITHUB_OUTPUT
 
+    - name: Clean build directory
+      if: always()
+      run: |
+        rm -rf openwrt/build_dir openwrt/tmp
+        df -hT
+
+    - name: Check toolchain cache readiness
+      id: toolchain_ready
+      if: always()
+      run: |
+        if [ -x openwrt/staging_dir/host/bin/ccache ] && ls openwrt/staging_dir/toolchain-*/bin/x86_64-openwrt-linux-musl-gcc >/dev/null 2>&1; then
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Save toolchain cache
+      if: always() && steps.toolchain_ready.outputs.ready == 'true'
+      uses: actions/cache/save@v6
+      continue-on-error: true
+      with:
+        path: |
+          openwrt/staging_dir/host
+          openwrt/staging_dir/toolchain-*
+        key: openwrt-toolchain-${{ runner.os }}-x86_64-${{ steps.toolchain_key.outputs.hash }}
+
     - name: Save compiler cache
       if: always()
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@v6
       continue-on-error: true
       with:
         path: openwrt/.ccache
@@ -383,7 +422,7 @@ jobs:
 
     - name: Cache successfully built upstream revision
       if: github.event_name == 'workflow_dispatch' && inputs.operation == 'check'
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@v6
       with:
         path: .commitHash
         key: commitHash_${{ needs.check_source.outputs.revision }}

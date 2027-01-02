@@ -72,9 +72,26 @@ for pkg in \
 	package/feeds/smallpkg/oaf \
 	package/feeds/smallpkg/open-app-filter \
 	package/feeds/smallpkg/qbittorrent \
-	package/feeds/smallpkg/MentoHUST-OpenWrt-ipk; do
+	package/feeds/smallpkg/MentoHUST-OpenWrt-ipk \
+	package/feeds/*/claude-code \
+	package/feeds/*/luci-app-claude-code \
+	package/feeds/*/codex \
+	package/feeds/*/luci-app-codex; do
 	if [ -L "$pkg" ]; then
 		rm -f "$pkg"
+	fi
+done
+
+# Drop the unselected smallpkg Docker/AI dashboard apps that pull
+# luci-lib-taskd. Their packaging mixes +coreutils and coreutils subpackages
+# and triggers upstream Kconfig select cycles; none are in the GDQ config.
+for mk in feeds/smallpkg/*/Makefile; do
+	[ -f "$mk" ] || continue
+	if grep -q 'luci-lib-taskd' "$mk"; then
+		link="package/feeds/smallpkg/$(basename "$(dirname "$mk")")"
+		if [ -L "$link" ]; then
+			rm -f "$link"
+		fi
 	fi
 done
 

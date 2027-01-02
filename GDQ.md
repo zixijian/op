@@ -21,7 +21,7 @@
 | IPv6 | `ipv6helper`、`luci-proto-ipv6`、`odhcp6c`、`odhcpd-ipv6only`、`6in4`、`ip6tables*` 及 sysctl 转发默认值 |
 | Docker | 启用 `dockerd`、`docker`、`docker-compose`、`luci-app-dockerman`，数据目录 `/opt/docker/`，默认开机启用 |
 | 散热控制 | 无风扇被动散热：默认关闭 turbo 并限制在 2.0 GHz，75°C 降到 1.6 GHz、85°C 降到 1.2 GHz，降至 60°C 以下恢复 2.0 GHz |
-| 插件 | 路由器上 68 个 `luci-app-*` 全部覆盖或等价替代；最终配置选中 79 个 LuCI 应用、5 个主题、383 个 `=y` 软件包 |
+| 插件 | 路由器 68 个 `luci-app-*` 中 61 个同名保留，其余用等价/精简替代；最终配置选中 66 个 LuCI 应用、5 个主题、345 个 `=y` 软件包 |
 | 云编译 | `.github/workflows/X86_64-OpenWrt.yml`，增加 `make defconfig` 后的关键项强校验 |
 
 ---
@@ -130,7 +130,7 @@
 | `files/usr/libexec/gdq-thermal` | 温控守护脚本：关闭 turbo、设置 CPU 上限并按温度自动降频/恢复 |
 | `files/etc/init.d/gdq-thermal` | procd 服务入口，开机启动温控守护 |
 | `files/etc/uci-defaults/97-gdq-thermal` | 首次启动/升级后启用温控服务，并把温控配置加入 sysupgrade 保留列表 |
-| `.github/workflows/X86_64-OpenWrt.yml` | 校验 APK/firewall4/ccache/关键插件；修复 nginx APK 依赖、启用 ccache 与下载缓存；`make -j24 -l6` 并发构建；记录 LEDE/feed/独立插件仓库 commit 到 `/etc/gdq-feed-revisions` |
+| `.github/workflows/X86_64-OpenWrt.yml` | 校验 APK/firewall4/ccache/内核 debug 关闭/关键插件；修复下载/ccache/工具链缓存键；清理磁盘与 `build_dir`；`make -j$(nproc)` 并发构建并保留 verbose 重试；记录 LEDE/feed/独立插件仓库 commit 到 `/etc/gdq-feed-revisions` |
 
 ### 2.1 软件源顺序与去重策略
 
@@ -260,7 +260,7 @@ CONFIG_PACKAGE_firewall4=y
 
 ### 2.7 插件覆盖与替代关系
 
-路由器 68 个 LuCI 应用中，除以下 3 个旧名称外，其余全部保留同名或等价能力；最终配置共 79 个 LuCI 应用（含仓库原有额外插件）：
+路由器 68 个 LuCI 应用中，除以下旧名称和 4 个重型替代项外，其余保留同名或等价能力；最终配置共 66 个 LuCI 应用（含仓库原有额外插件）：
 
 | 原 GDQ 插件 | 适配后的包 | 说明 |
 | --- | --- | --- |
@@ -272,7 +272,10 @@ CONFIG_PACKAGE_firewall4=y
 | `luci-app-ipsec-vpnd` | `luci-app-ipsec-server` | 采用 GDQ 原机的 IPSec Server 方案，避免双份 IPSec 包冲突 |
 | `luci-app-docker` + `luci-i18n-docker-zh-cn` | `luci-app-dockerman` | Docker 引擎与 LuCI 管理页分离，采用现代 dockerman |
 | 旧主题 atmaterial / infinityfreedom / netgear / opentomcat | `luci-theme-atmaterial_new` / `edge` / `ifit` / `design` / `argon` | 保留当前源中仍维护的主题 |
-| `luci-app-qbittorrent_static/dynamic` | `luci-app-qbittorrent` | 当前 feed 不再提供这两个构建变体子选项 |
+| `luci-app-qbittorrent_static/dynamic` / `luci-app-qbittorrent` | `luci-app-transmission` + `transmission` | 移除 qBittorrent/Qt6/rblibtorrent/boost 重型链，保留原机已有的 Transmission 作为 BT 客户端 |
+| `luci-app-samba4` | `luci-app-ksmbd` + `ksmbd-server` | 移除 samba4/python3/avahi/krb5 重型链，原机已有 ksmbd-server，统一用 ksmbd 提供 SMB |
+| `luci-app-openclash` | `luci-app-passwall` + `luci-app-ssr-plus` | 移除 openclash 与 ruby 编译链，代理能力由 passwall/ssr-plus 覆盖 |
+| `luci-app-aliyundrive-webdav` | `luci-app-aliyundrive-fuse` | 移除 Rust 主机工具链依赖，保留 Go 实现的 aliyundrive-fuse |
 | `kmod-shortcut-fe` / `kmod-shortcut-fe-cm` | 移除，改用 TurboACC Flow Offload + BBR | 6.18 内核与当前插件源已无 shortcut-fe 包 |
 | `wget` | `wget-ssl` | 当前 packages feed 只提供 `wget-ssl` / `wget-nossl`；AdGuardHome 依赖 `wget-ssl` |
 
@@ -283,18 +286,18 @@ CONFIG_PACKAGE_firewall4=y
 - 上网时间控制：`luci-app-timecontrol`
 - 计划任务：`luci-app-taskplan`
 - 网络工具：`lucky`、`ddns-go`、`ddnsto`、`cdnspeedtest`、`aliddns`、`tencentddns`
-- 云盘/下载：`alist`、`aliyundrive-fuse`、`aliyundrive-webdav`
+- 云盘/下载：`alist`、`aliyundrive-fuse`（`aliyundrive-webdav` 因 Rust 工具链过重已移除）
 - 网络服务：`ocserv`、`openvpn-openssl`、`ksmbd-server`、`tinyproxy`、`adguardhome`
 - 控制类：`luci-app-control-timewol`、`luci-app-control-webrestriction`、`luci-app-control-weburl`
-- QoS：`luci-app-eqosplus`（及原配置的 eqos）
+- QoS：`luci-app-eqosplus`
 - IPSec：`luci-app-ipsec-server`
 - 认证：`luci-app-mentohust` + `mentohust`
 
 代理插件子选项已按当前 feed 的 Makefile 重写：
 
-- passwall：启用 Nftables 透明代理，包含 Geoview、HAProxy、Hysteria、NaiveProxy、Shadowsocks Rust 客户端/服务端、ShadowsocksR Libev 客户端/服务端、Shadow TLS、Simple Obfs、Sing-box、V2ray Geodata、V2ray Plugin、Xray、Xray Plugin。
-- passwall2：启用 Nftables 透明代理与 Basic Core All，包含 HAProxy、Shadowsocks Rust、ShadowsocksR Libev、Simple Obfs、V2ray Plugin 等。
-- ssr-plus：启用 Nftables 透明代理，包含 ChinaDNS-NG、DNS2SOCKS、DNS2SOCKS-Rust、DNS2TCP、DNSProxy、MosDNS、Hysteria、TUIC、Shadow TLS、IPT2Socks、Kcptun、NaiveProxy、Redsocks2、Shadowsocks Rust/Libev、Simple Obfs、V2ray Plugin、ShadowsocksR Libev、Trojan、Xray 等。
+- passwall：启用 Nftables 透明代理，保留 Geoview、Hysteria、NaiveProxy、ShadowsocksR Libev 客户端/服务端、Simple Obfs、Sing-box、V2ray Geodata、V2ray Plugin、Xray、Xray Plugin；移除 HAProxy 与所有 Rust 核心（Shadowsocks Rust、Shadow TLS）以避免编译 Rust 工具链。
+- passwall2：已整体移除（不在原机），不再重复构建。
+- ssr-plus：启用 Nftables 透明代理，保留 ChinaDNS-NG、DNS2SOCKS、DNS2TCP、DNSProxy、MosDNS、Hysteria、IPT2Socks、Kcptun、NaiveProxy、Redsocks2、Shadowsocks Libev、Simple Obfs、V2ray Plugin、ShadowsocksR Libev、Trojan、Xray；移除 Rust 核心（Shadowsocks Rust、DNS2SOCKS-Rust、TUIC、Shadow TLS）。
 
 ### 2.8 GDQ 版本标识、默认 shell 与 root 密码
 
@@ -479,11 +482,41 @@ CONFIG_VERSION_REPO="https://mirrors.tuna.tsinghua.edu.cn/openwrt/releases/%V"
   - 因此未修改上游 `include/kernel.mk` 的打包逻辑，避免改变 x86 内核配置；这些警告不影响 IPv6/NAT、Docker、温控或加密功能，后续上游同步内核模块定义后会自动消失。
 - **第三方 configure 编译警告**：如 `--disable-nls` 未识别、交叉工具未带 host triplet、`-Wdeprecated-declarations`、`-Wformat-nonliteral`、modpost 缺少 `MODULE_DESCRIPTION` 等，均来自上游第三方软件包自身的构建系统，不影响固件产物；日志中已无其他缺失依赖警告。
 
+### 2.15 2027-01-02 第二次构建超时复盘与 Action 极速化
+
+对 `/sdcard/logs_143919246967.zip`（提交 `1b890e7`，编译阶段 22:18→03:14 共 295 分钟触顶超时）逐项分析：
+
+- **直接失败与超时原因**
+  - 并行构建在 01:44 因 `package/feeds/packages/vim` 构建失败而退出，随后 workflow 的 `make -j1 V=s` 回退从头串行重建，白耗时约 87 分钟直到超时；
+  - 并行构建错误地使用 `make -j24 -l6`：4 核 runner 上内核与重型主机包并存，`-l6` 负载限制与多级递归 make 造成长时间停顿；同时 x86 默认启用 `CONFIG_KERNEL_DEBUG_INFO=y`、`KERNEL_DEBUG_INFO_BTF=y`、`KERNEL_DEBUG_INFO_BTF_MODULES=y`、`KERNEL_KALLSYMS=y`、`KERNEL_FTRACE=y`、`KERNEL_KPROBES=y`，内核编译约 3 小时且生成巨量调试对象，最终把 146G 根分区写满到仅剩 316M；
+  - 磁盘写满导致 `Save compiler cache` 打包 `.ccache` 时 `No space left on device`，缓存保存失败，下一轮仍无法命中 ccache；同时 `Load custom configuration` 使用 `mv` 移走 `x86_64.config`，使后续 `hashFiles('x86_64.config')` 为空，下载缓存保存键与恢复键不一致；
+  - `Verify host m4` 和 `Verify host Bison data` 步骤重复触发了工具重建（约 20 分钟 + 2 分钟），且并非必要；
+  - `make defconfig` 仍有一个 `luci-app-claude-code`/`taskd`/`coreutils` 递归依赖警告。
+
+- **配置侧修复（最大化压缩编译量）**
+  - 新增内核配置：`# CONFIG_KERNEL_DEBUG_INFO is not set`、`# CONFIG_KERNEL_DEBUG_INFO_BTF is not set`、`# CONFIG_KERNEL_KALLSYMS is not set`、`# CONFIG_KERNEL_FTRACE is not set`、`# CONFIG_KERNEL_KPROBES is not set`、`# CONFIG_KERNEL_BPF_EVENTS is not set`，大幅减少内核编译时间、磁盘占用和 ccache 体积；
+  - 移除重型依赖链：`luci-app-aliyundrive-webdav`/`aliyundrive-webdav`（Rust 工具链）、`luci-app-qbittorrent`（Qt6/rblibtorrent/boost）、`luci-app-samba4`/`autosamba`（samba4/python3/avahi/krb5）、`luci-app-openclash`（ruby）、`luci-app-passwall2` 及其全部选项、`luci-app-minidlna`/`minidlna`（ffmpeg 音频解码链）、`luci-app-passwall_INCLUDE_Haproxy`（haproxy）、passwall/ssr-plus 的全部 Rust 核心选项（Shadowsocks Rust、DNS2SOCKS-Rust、TUIC、Shadow TLS）、`vim-fuller`、`zsh`、`usbmuxd`、`libimobiledevice-utils`、`libusbmuxd-utils`；
+  - 同时移除原机不存在的额外 LuCI 插件（`luci-app-commands`、`luci-app-eqos`、`luci-app-hd-idle`、`luci-app-onliner`、`luci-app-ramfree`、`luci-app-sqm`、`luci-app-wrtbwmon`），保留 `passwall`/`ssr-plus`、Docker、ksmbd、transmission、aliyundrive-fuse 等能力；
+  - 配置由 **474 行 / 383 包 / 79 个 LuCI 应用** 缩减为 **444 行 / 345 包 / 66 个 LuCI 应用**，并清除 Rust、Python3、Qt6、Ruby、Samba4、FFmpeg 音频、Vim 等重型编译链。
+
+- **Action 流程修复与加速**
+  - `runs-on` 仍为 ubuntu-22.04，先删除 `/usr/local/lib/android`、`/usr/share/dotnet`、`/opt/ghc`、`/usr/local/.ghcup` 释放磁盘；
+  - `Load custom configuration` 改为 `cp` 保留仓库内 `x86_64.config`，修复下载缓存 `hashFiles` 键；下载缓存、ccache、工具链缓存统一升级到 `actions/cache@v6`；
+  - 新增工具链缓存（`staging_dir/host` + `staging_dir/toolchain-*`，按 LEDE 内核/GCC/binutils/musl 版本哈希），首次成功后后续运行可跳过工具与交叉编译器构建；
+  - 移除 `Verify host m4` / `Verify host Bison data` 两个重复构建步骤；
+  - 编译改为 `make -j$((nproc*2))`（不再使用 `-l6`）；失败回退改为 `make -j$((nproc*2)) V=s` 输出真实错误，不再串行重建；
+  - ccache 设置 `CCACHE_MAXSIZE=3G`、`CCACHE_COMPRESS=true`、`CCACHE_COMPRESSLEVEL=6`，编译后先清理 `openwrt/build_dir` 和 `openwrt/tmp` 释放空间，再保存工具链和 ccache；同时输出 `ccache -s` 统计；
+  - 配置校验新增“Kernel debug info/BTF 必须关闭”检查。
+
+- **Kconfig 警告清理补充**
+  - 删除未选中的 `claude-code`/`luci-app-claude-code`、`codex`/`luci-app-codex`，并批量移除 smallpkg 中所有依赖 `luci-lib-taskd` 的 Docker/AI 面板应用链接（它们混用 `+coreutils` 与 `coreutils` 子包，会反复触发上游 Kconfig select 循环）；
+  - 使用本地快照复核 `make defconfig` 已无递归依赖报错，原日志中的 7 条缺失依赖也已消失。
+
 ---
 
 ## 3. 完整编译配置
 
-完整文件为仓库根目录的 `x86_64.config`（共 474 行，383 个 `CONFIG_PACKAGE_*=y`），其全文见文末附录。核心配置如下：
+完整文件为仓库根目录的 `x86_64.config`（共 444 行，345 个 `CONFIG_PACKAGE_*=y`），其全文见文末附录。核心配置如下：
 
 ```text
 CONFIG_TARGET_x86=y
@@ -520,7 +553,7 @@ CONFIG_PACKAGE_luci-app-dockerman=y
 
 1. Target / Image：x86_64 Generic，GPT/EFI，16 MiB kernel + 1024 MiB rootfs。
 2. 文件系统 / USB / 无线 / 固件驱动：保留原配置的大部分驱动和固件选择，覆盖常见 USB 网卡、Wi-Fi、NFS/CIFS/exFAT/ntfs3 等。
-3. 应用与主题：79 个 LuCI 应用，5 个主题。
+3. 应用与主题：66 个 LuCI 应用，5 个主题。
 4. 3G/4G、SDCard、KVM、OpenSSL、常用工具、Shortcut/TurboACC、IPv6。
 5. 本次新增的 Docker、IPv6 显式包、代理子选项和 GDQ 插件。
 
@@ -648,9 +681,9 @@ sysupgrade -r /tmp/gdq-backup-YYYYMMDD-HHMM.tar.gz
 - [ ] `gdq-thermal` 已启用，`sensors` 温度正常，`scaling_max_freq` 在空闲/负载下按阈值变化
 - [ ] Docker：`dockerd` 运行，`docker info` 正常，`luci-app-dockerman` 页面可打开，`/opt/docker` 在 overlay 上
 - [ ] IPv6：WAN 拿到 IPv6 地址/前缀，LAN 客户端可获取 RA/DHCPv6，`net.ipv6.conf.all.forwarding=1`
-- [ ] 路由器原有 68 个 LuCI 插件均有对应入口（autotimeset→taskplan、cifsd→ksmbd、wireguard→proto）
+- [ ] 路由器原有 68 个 LuCI 插件均有对应入口或等价替代（autotimeset→taskplan、cifsd→ksmbd、wireguard→proto、samba4→ksmbd、qbittorrent→transmission、openclash→passwall/ssr-plus、aliyundrive-webdav→aliyundrive-fuse）
 - [ ] p3 大 overlay 与 `/etc/config` 保留，Docker 数据目录未落在 squashfs p2
-- [ ] 代理插件（passwall/passwall2/ssr-plus/openclash/mosdns）可启动，透明代理模式与 firewall4/nftables 匹配
+- [ ] 代理插件（passwall/ssr-plus/mosdns）可启动，透明代理模式与 firewall4/nftables 匹配
 - [ ] 升级后保存一份新的 `sysupgrade -b` 备份
 
 ---
@@ -662,7 +695,7 @@ sysupgrade -r /tmp/gdq-backup-YYYYMMDD-HHMM.tar.gz
 3. **包管理器跟随 LEDE 默认 APK**：不写入 `CONFIG_USE_APK` 覆盖值，构建结果使用 APK + `apk-openssl`。从原 GDQ 覆盖升级时，旧 opkg 数据库和旧 ipk 文件不会变成 APK 已安装记录；升级后用 `apk` 命令，必要时手工清理旧 `/etc/opkg` 配置。
 4. **testing 内核**：`CONFIG_TESTING_KERNEL` 未启用，因此不使用 7.3.11；若开启 testing，需重点验证 OAF、TurboACC、无线驱动、Docker 内核模块以及所有 kmod 包。
 5. **第三方源的时效性**：`small`、`kenzo`、`smallpkg`、`sirpdboy` 的包和选项会变化；workflow 的强校验能发现关键项丢失，但无法替代完整的编译/上机测试。
-6. **插件重命名/移除**：`luci-app-accesscontrol`、`vssr`、`v2ray-server`、`webadmin` 在当前上游已不存在；已用 timecontrol/parentcontrol、passwall/passwall2/ssr-plus 等等价方案覆盖。
+6. **插件重命名/移除**：`luci-app-accesscontrol`、`vssr`、`v2ray-server`、`webadmin` 在当前上游已不存在；另外为压缩编译时间和磁盘占用，主动移除了 `luci-app-samba4`、`luci-app-qbittorrent`、`luci-app-openclash`、`luci-app-aliyundrive-webdav` 及其重型依赖链，分别由 ksmbd、transmission、passwall/ssr-plus、aliyundrive-fuse 覆盖。
 7. **Docker 首次使用**：路由器当前没有 Docker 数据；升级后拉取镜像、创建容器需要 WAN 正常。建议先确认 `/opt/docker` 落在 overlay 再拉镜像。
 8. **安全**：全新刷入的默认 root 密码为 `root`，首次登录后请立即设置强密码并限制 WAN 管理访问；覆盖升级不会重置已有密码，但升级前应先确认原机已设置强密码。不要将路由器宽带账号密码、Wi-Fi 密码或 SSH 私钥提交到仓库。
 9. **IPv6 运行状态**：2026-12-31 复核时原机已获得全局 IPv6；升级后请以 `ifstatus wan6`、`ip -6 addr`、`ip -6 route` 及 LAN 客户端获取地址/前缀情况为准。
@@ -695,7 +728,7 @@ sysupgrade -r /tmp/gdq-backup-YYYYMMDD-HHMM.tar.gz
 | Docker | 需实测兼容性 | 安装后新增 dockerd 服务、docker 网桥和 firewall zone；firewall4 下 Docker 通过 iptables 兼容层工作，需确认端口发布、容器出网和既有 fw 规则不被绕过 |
 | 内核 5.15 → 6.18 | 有兼容风险 | 旧的自定义内核模块可能不存在（如 shortcut-fe 已移除）；旧 `/etc/modules.d` 里的失效模块会在启动日志报错，通常不阻止启动，但需清理 |
 | TurboACC/Shortcut-FE | 配置不兼容 | 新 TurboACC 只保留 Flow Offload + BBR，旧 `/etc/config/turboacc` 中旧的 SFE/加速选项不会生效，需要在新页面重新勾选 |
-| passwall/passwall2/ssr-plus/openclash | 基本兼容 | 旧配置大多可读，但新版本选项有变化；透明代理已切 Nftables 模式以匹配 firewall4，升级后建议检查运行模式并测一次代理 |
+| passwall/ssr-plus | 基本兼容 | 旧配置大多可读，但新版本选项有变化；透明代理已切 Nftables 模式以匹配 firewall4，升级后建议检查运行模式并测一次代理 |
 | 插件改名/移除 | 部分需重配 | `autotimeset` 配置不会自动迁移到 `taskplan`；`cifsd` 的共享不会自动迁移到 `ksmbd`；`wireguard` 需在“网络→接口”中重新添加或迁移 peer；`accesscontrol`、`vssr`、`v2ray-server`、`webadmin` 已不存在 |
 | APK 迁移 | 有迁移成本 | 新固件使用 APK；旧 `/etc/opkg/*`、旧 opkg 安装记录不会被 APK 识别，旧 overlay 中残留的手动 ipk 文件也不受 APK 管理；升级后统一使用 `apk`，不要再用 opkg 安装/升级，必要时手工清理旧 opkg 配置和残留包 |
 | 旧 `/etc` 自定义脚本 | 条件性 | 引用旧二进制/旧模块的脚本可能报错（如旧 shortcut-fe、旧代理核心路径）；不影响启动但会影响对应功能，需按日志修复 |
@@ -728,6 +761,14 @@ CONFIG_TARGET_x86_64_DEVICE_generic=y
 # Build performance (needed for ccache; does not change runtime behavior)
 CONFIG_DEVEL=y
 CONFIG_CCACHE=y
+
+# Kernel compile speed / disk usage: no DWARF, BTF, kallsyms or tracing
+# CONFIG_KERNEL_DEBUG_INFO is not set
+# CONFIG_KERNEL_DEBUG_INFO_BTF is not set
+# CONFIG_KERNEL_KALLSYMS is not set
+# CONFIG_KERNEL_FTRACE is not set
+# CONFIG_KERNEL_KPROBES is not set
+# CONFIG_KERNEL_BPF_EVENTS is not set
 
 # Default package repository: Tsinghua TUNA OpenWrt mirror
 CONFIG_VERSION_REPO="https://mirrors.tuna.tsinghua.edu.cn/openwrt/releases/%V"
@@ -922,19 +963,15 @@ CONFIG_PACKAGE_luci-app-argon-config=y
 CONFIG_PACKAGE_luci-app-arpbind=y
 CONFIG_PACKAGE_luci-app-autoreboot=y
 CONFIG_PACKAGE_luci-app-cifs-mount=y
-CONFIG_PACKAGE_luci-app-commands=y
 CONFIG_PACKAGE_luci-app-ddns=y
 CONFIG_PACKAGE_luci-app-diskman=y
 CONFIG_PACKAGE_luci-app-diskman_INCLUDE_btrfs_progs=y
 CONFIG_PACKAGE_luci-app-diskman_INCLUDE_lsblk=y
-CONFIG_PACKAGE_luci-app-eqos=y
 CONFIG_PACKAGE_luci-app-filetransfer=y
 CONFIG_PACKAGE_luci-app-firewall=y
 CONFIG_PACKAGE_luci-app-frpc=y
 CONFIG_PACKAGE_luci-app-frps=y
 # CONFIG_PACKAGE_luci-app-guest-wifi is not set
-CONFIG_PACKAGE_luci-app-hd-idle=y
-CONFIG_PACKAGE_luci-app-minidlna=y
 # CONFIG_PACKAGE_luci-app-mjpg-streamer is not set
 CONFIG_PACKAGE_luci-app-mosdns=y
 # CONFIG_PACKAGE_luci-app-music-remote-center is not set
@@ -945,22 +982,15 @@ CONFIG_PACKAGE_luci-app-nfs=y
 CONFIG_PACKAGE_luci-app-nlbwmon=y
 CONFIG_PACKAGE_luci-app-nps=y
 CONFIG_PACKAGE_luci-app-oaf=y
-CONFIG_PACKAGE_luci-app-onliner=y
-CONFIG_PACKAGE_luci-app-openclash=y
 CONFIG_PACKAGE_luci-app-openvpn-server=y
 CONFIG_PACKAGE_luci-app-passwall=y
-CONFIG_PACKAGE_luci-app-passwall2=y
 CONFIG_PACKAGE_luci-app-poweroff=y
 CONFIG_PACKAGE_luci-app-pptp-server=y
 CONFIG_PACKAGE_luci-app-pushbot=y
-CONFIG_PACKAGE_luci-app-qbittorrent=y
-CONFIG_PACKAGE_luci-app-ramfree=y
 CONFIG_PACKAGE_luci-app-rclone=y
 # CONFIG_PACKAGE_luci-app-samba is not set
-CONFIG_PACKAGE_luci-app-samba4=y
 CONFIG_PACKAGE_luci-app-serverchan=y
 CONFIG_PACKAGE_luci-app-socat=y
-CONFIG_PACKAGE_luci-app-sqm=y
 CONFIG_PACKAGE_luci-app-ssr-plus=y
 CONFIG_PACKAGE_luci-app-syncdial=y
 CONFIG_PACKAGE_luci-app-transmission=y
@@ -979,7 +1009,6 @@ CONFIG_PACKAGE_luci-app-vsftpd=y
 # CONFIG_PACKAGE_luci-app-watchcat is not set
 # CONFIG_PACKAGE_luci-app-wifischedule is not set
 CONFIG_PACKAGE_luci-app-wol=y
-CONFIG_PACKAGE_luci-app-wrtbwmon=y
 CONFIG_PACKAGE_luci-app-xlnetacc=y
 CONFIG_PACKAGE_luci-app-zerotier=y
 
@@ -1008,10 +1037,7 @@ CONFIG_PACKAGE_usb-modeswitch=y
 CONFIG_PACKAGE_kmod-sdhci=y
 
 # Mobile Net Sharing
-CONFIG_PACKAGE_libimobiledevice-utils=y
 CONFIG_PACKAGE_libplist=y
-CONFIG_PACKAGE_libusbmuxd-utils=y
-CONFIG_PACKAGE_usbmuxd=y
 
 # KVM
 CONFIG_PACKAGE_kmod-kvm-amd=y
@@ -1044,7 +1070,6 @@ CONFIG_OPENVPN_openssl_ENABLE_SMALL=y
 
 # Software
 CONFIG_PACKAGE_automount=y
-CONFIG_PACKAGE_autosamba=y
 CONFIG_PACKAGE_bsdtar=y
 CONFIG_PACKAGE_ddns-scripts_cloudflare.com-v4=y
 CONFIG_PACKAGE_ddns-scripts_freedns_42_pl=y
@@ -1073,11 +1098,9 @@ CONFIG_PACKAGE_tmux=y
 CONFIG_PACKAGE_tree=y
 CONFIG_PACKAGE_unzip=y
 CONFIG_PACKAGE_usbutils=y
-CONFIG_PACKAGE_vim-fuller=y
 CONFIG_PACKAGE_whereis=y
 CONFIG_PACKAGE_wireless-tools=y
 CONFIG_PACKAGE_wpad-openssl=y
-CONFIG_PACKAGE_zsh=y
 CONFIG_PACKAGE_curl=y
 
 # Ipv6 Support
@@ -1116,8 +1139,6 @@ CONFIG_PACKAGE_tinyproxy=y
 CONFIG_PACKAGE_luci-app-aliddns=y
 CONFIG_PACKAGE_luci-app-aliyundrive-fuse=y
 CONFIG_PACKAGE_aliyundrive-fuse=y
-CONFIG_PACKAGE_luci-app-aliyundrive-webdav=y
-CONFIG_PACKAGE_aliyundrive-webdav=y
 CONFIG_PACKAGE_adguardhome=y
 CONFIG_PACKAGE_alist=y
 CONFIG_PACKAGE_luci-app-ksmbd=y
@@ -1146,45 +1167,27 @@ CONFIG_PACKAGE_luci-proto-ppp=y
 # Proxy plugin options (current feed schema)
 CONFIG_PACKAGE_luci-app-passwall_Nftables_Transparent_Proxy=y
 CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Geoview=y
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Haproxy=y
 CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Hysteria=y
 CONFIG_PACKAGE_luci-app-passwall_INCLUDE_NaiveProxy=y
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Client=y
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Server=y
 CONFIG_PACKAGE_luci-app-passwall_INCLUDE_ShadowsocksR_Libev_Client=y
 CONFIG_PACKAGE_luci-app-passwall_INCLUDE_ShadowsocksR_Libev_Server=y
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadow_TLS=y
 CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Simple_Obfs=y
 CONFIG_PACKAGE_luci-app-passwall_INCLUDE_SingBox=y
 CONFIG_PACKAGE_luci-app-passwall_INCLUDE_V2ray_Geodata=y
 CONFIG_PACKAGE_luci-app-passwall_INCLUDE_V2ray_Plugin=y
 CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Xray=y
 CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Xray_Plugin=y
-CONFIG_PACKAGE_luci-app-passwall2_Nftables_Transparent_Proxy=y
-CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_All=y
-CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Haproxy=y
-CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Shadowsocks_Rust_Client=y
-CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Shadowsocks_Rust_Server=y
-CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_ShadowsocksR_Libev_Client=y
-CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_ShadowsocksR_Libev_Server=y
-CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Simple_Obfs=y
-CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_V2ray_Plugin=y
 CONFIG_PACKAGE_luci-app-ssr-plus_Nftables_Transparent_Proxy=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_ChinaDNS_NG=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_DNS2SOCKS=y
-CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_DNS2SOCKS_RUST=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_DNS2TCP=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_DNSPROXY=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_MosDNS=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Hysteria=y
-CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Tuic_Client=y
-CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Shadow_TLS=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_IPT2Socks=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Kcptun=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_NaiveProxy=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Redsocks2=y
-CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Shadowsocks_Rust_Client=y
-CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Shadowsocks_Rust_Server=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Shadowsocks_Libev_Client=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Shadowsocks_Simple_Obfs=y
 CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Shadowsocks_V2ray_Plugin=y
